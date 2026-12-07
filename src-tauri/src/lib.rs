@@ -62,6 +62,482 @@ fn git_version() -> CommandResult {
 #[derive(Serialize, Default, Clone)]
 #[serde(rename_all = "camelCase")]
 
+struct ChangeEntry {
+    path: String,
+    orig_path: Option<String>,
+    status: String,
+    stage: String,
+    staged: bool,
+    unstaged: bool,
+    untracked: bool,
+    ignored: bool,
+    conflict: bool,
+}
+
+#[derive(Serialize, Default, Clone)]
+#[serde(rename_all = "camelCase")]
+
+struct GitStatus {
+    is_repo: bool,
+    root: Option<String>,
+    branch: String,
+    has_upstream: bool,
+    compare_ref: Option<String>,
+    ahead: i64,
+    behind: i64,
+    entries: Vec<ChangeEntry>,
+    error: Option<String>,
+}
+
+#[derive(Serialize, Default, Clone)]
+#[serde(rename_all = "camelCase")]
+
+struct SyncState {
+    has_upstream: bool,
+    upstream: String,
+    ahead: i64,
+    behind: i64,
+    fast_forward: bool,
+    operation: String,
+    conflicts: Vec<String>,
+}
+
+
+fn git_dir_of(root: &Path) -> Option<PathBuf> {
+    let out = git_in(root, &["rev-parse", "--git-dir"]);
+    if !out.ok {
+        return None;
+    }
+    let raw = out.stdout.trim();
+    if raw.is_empty() {
+        return None;
+    }
+    let path = PathBuf::from(raw);
+    Some(if path.is_absolute() { path } else { root.join(path) })
+}
+
+
+fn git_operation(root: &Path) -> String {
+    let Some(git_dir) = git_dir_of(root) else {
+        return "none".into();
+    };
+    if git_dir.join("MERGE_HEAD").exists() {
+        return "merge".into();
+    }
+    if git_dir.join("rebase-merge").exists() || git_dir.join("rebase-apply").exists() {
+        return "rebase".into();
+    }
+    if git_dir.join("CHERRY_PICK_HEAD").exists() {
+        return "cherry-pick".into();
+    }
+    if git_dir.join("REVERT_HEAD").exists() {
+        return "revert".into();
+    }
+    "none".into()
+}
+
+
+fn git_conflict_paths(root: &Path) -> Vec<String> {
+    let out = git_in(root, &["diff", "--name-only", "--diff-filter=U"]);
+    if !out.ok {
+        return Vec::new();
+    }
+    out.stdout
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+#[tauri::command]
+
+fn git_sync_state(root: String) -> SyncState {
+    let path = Path::new(&root);
+    if !path.is_dir() {
+        return SyncState::default();
+    }
+    let branch = git_in(path, &["rev-parse", "--abbrev-ref", "HEAD"]);
+    if !branch.ok || branch.stdout.trim().is_empty() || branch.stdout.trim() == "HEAD" {
+        return SyncState {
+            operation: git_operation(path),
+            conflicts: git_conflict_paths(path),
+            ..SyncState::default()
+        };
+    }
+    let upstream = git_in(
+        path,
+        &["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"],
+    );
+    let mut state = SyncState {
+        operation: git_operation(path),
+        conflicts: git_conflict_paths(path),
+        ..SyncState::default()
+    };
+    if !upstream.ok || upstream.stdout.trim().is_empty() {
+        return state;
+    }
+    state.has_upstream = true;
+    state.upstream = upstream.stdout.trim().to_string();
+    let counts = git_in(
+        path,
+        &["rev-list", "--left-right", "--count", "HEAD...@{u}"],
+    );
+    if counts.ok {
+        let mut parts = counts.stdout.split_whitespace();
+        let ahead = parts.next().and_then(|value| value.parse::<i64>().ok()).unwrap_or(0);
+        let behind = parts.next().and_then(|value| value.parse::<i64>().ok()).unwrap_or(0);
+        state.ahead = ahead;
+        state.behind = behind;
+        state.fast_forward = ahead == 0 && behind > 0;
+    }
+    state
+}
+
+
+fn status_letter(x: char, y: char) -> String {
+    if x == 'R' || y == 'R' {
+        return "R".into();
+    }
+    if x == 'D' || y == 'D' {
+        return "D".into();
+    }
+    if x == 'A' || y == 'A' {
+        return "A".into();
+    }
+    "M".into()
+}
+
+
+fn make_entry(
+    path: String,
+    orig_path: Option<String>,
+    x: char,
+    y: char,
+    untracked: bool,
+    ignored: bool,
+    conflict: bool,
+) -> ChangeEntry {
+    let staged = !untracked && !ignored && x != '.';
+    let unstaged = !ignored && (untracked || y != '.');
+    let stage = if untracked || ignored {
+        "none"
+    } else if staged && unstaged {
+        "both"
+    } else if staged {
+        "staged"
+    } else {
+        "unstaged"
+    };
+
+    ChangeEntry {
+        path,
+        orig_path,
+        status: if untracked {
+            "U".into()
+        } else if ignored {
+            "!".into()
+        } else if conflict {
+            "C".into()
+        } else {
+            status_letter(x, y)
+        },
+        stage: stage.into(),
+        staged,
+        unstaged,
+        untracked,
+        ignored,
+        conflict,
+    }
+}
+
+#[tauri::command]
+
+fn git_status(path: String) -> GitStatus {
+    let work_dir = PathBuf::from(&path);
+    let top = git_in(&work_dir, &["rev-parse", "--show-toplevel"]);
+    if !top.ok {
+        return GitStatus {
+            is_repo: false,
+            root: None,
+            branch: String::new(),
+            has_upstream: false,
+            compare_ref: None,
+            ahead: 0,
+            behind: 0,
+            entries: Vec::new(),
+            error: None,
+        };
+    }
+
+    let root = PathBuf::from(top.stdout.trim());
+    let status = git_in(
+        &root,
+        &[
+            "status",
+            "--porcelain=v2",
+            "--branch",
+            "-z",
+            "--untracked-files=all",
+            "--ignored=matching",
+        ],
+    );
+
+    if !status.ok {
+        return GitStatus {
+            is_repo: true,
+            root: Some(root.to_string_lossy().to_string()),
+            branch: String::new(),
+            has_upstream: false,
+            compare_ref: None,
+            ahead: 0,
+            behind: 0,
+            entries: Vec::new(),
+            error: Some(status.stderr),
+        };
+    }
+
+    let raw = status.stdout;
+    let mut branch = String::new();
+    let mut has_upstream = false;
+    let mut ahead = 0;
+    let mut behind = 0;
+    let mut entries = Vec::new();
+    let mut records = raw.split('\0').peekable();
+
+    while let Some(record) = records.next() {
+        if record.is_empty() {
+            continue;
+        }
+
+        if let Some(value) = record.strip_prefix("# branch.head ") {
+            branch = value.to_string();
+            continue;
+        }
+        if record.starts_with("# branch.upstream ") {
+            // 配置了上游不代表本地有对应的远程引用（没抓取过时 refs/remotes 是空的），
+            // 真正的比较基准只由下面的 branch.ab 决定。
+            continue;
+        }
+        if let Some(value) = record.strip_prefix("# branch.ab ") {
+            has_upstream = true;
+            for part in value.split_whitespace() {
+                if let Some(n) = part.strip_prefix('+') {
+                    ahead = n.parse().unwrap_or(0);
+                } else if let Some(n) = part.strip_prefix('-') {
+                    behind = n.parse().unwrap_or(0);
+                }
+            }
+            continue;
+        }
+        if record.starts_with('#') {
+            continue;
+        }
+
+        let kind = record.as_bytes().first().copied().unwrap_or(b'?') as char;
+
+        if kind == '1' || kind == '2' || kind == 'u' {
+            let take = if kind == '1' {
+                9
+            } else if kind == '2' {
+                10
+            } else {
+                11
+            };
+            let fields: Vec<&str> = record.splitn(take, ' ').collect();
+            if fields.len() < take {
+                continue;
+            }
+            let xy = fields[1].chars().collect::<Vec<_>>();
+            let x = *xy.first().unwrap_or(&'.');
+            let y = *xy.get(1).unwrap_or(&'.');
+            let path = fields[take - 1].to_string();
+            let mut orig_path = None;
+            if kind == '2' {
+                orig_path = records.next().map(|s| s.to_string());
+            }
+            let conflict = kind == 'u';
+            entries.push(make_entry(
+                path,
+                orig_path,
+                x,
+                y,
+                false,
+                false,
+                conflict,
+            ));
+            continue;
+        }
+
+        if kind == '?' {
+            let path = record.get(2..).unwrap_or_default().to_string();
+            entries.push(make_entry(path, None, '.', '.', true, false, false));
+            continue;
+        }
+
+        if kind == '!' {
+            let path = record.get(2..).unwrap_or_default().to_string();
+            entries.push(make_entry(path, None, '.', '.', false, true, false));
+        }
+    }
+
+    // 没有配置上游分支时，退一步拿 origin/<branch> 当比较基准：
+    // 这样只要抓取过远程，状态栏就能显示领先/落后，而不是误导性的 0 / 0。
+    let mut compare_ref: Option<String> = None;
+    if !has_upstream && !branch.is_empty() && branch != "HEAD" {
+        let candidate = format!("origin/{}", branch);
+        let verify = git_in(
+            &root,
+            &[
+                "rev-parse",
+                "--verify",
+                "--quiet",
+                format!("refs/remotes/{}", candidate).as_str(),
+            ],
+        );
+        if verify.ok && !verify.stdout.trim().is_empty() {
+            let counts = git_in(
+                &root,
+                &["rev-list", "--left-right", "--count", format!("HEAD...{}", candidate).as_str()],
+            );
+            if counts.ok {
+                let mut parts = counts.stdout.split_whitespace();
+                ahead = parts.next().and_then(|value| value.parse::<i64>().ok()).unwrap_or(0);
+                behind = parts.next().and_then(|value| value.parse::<i64>().ok()).unwrap_or(0);
+            }
+            compare_ref = Some(candidate);
+        }
+    }
+
+    GitStatus {
+        is_repo: true,
+        root: Some(root.to_string_lossy().to_string()),
+        branch,
+        has_upstream,
+        compare_ref,
+        ahead,
+        behind,
+        entries,
+        error: None,
+    }
+}
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+
+struct DirEntryData {
+    name: String,
+    path: String,
+    is_dir: bool,
+    is_symlink: bool,
+}
+
+
+fn safe_join(root: &Path, rel: &str) -> Result<PathBuf, String> {
+    if rel.is_empty() {
+        return Ok(root.to_path_buf());
+    }
+    if Path::new(rel).is_absolute() {
+        return Err("拒绝绝对路径".into());
+    }
+    if rel.split('/').any(|part| part == "..") {
+        return Err("拒绝越界路径".into());
+    }
+    if rel.split('/').any(|part| part == ".git") {
+        return Err("拒绝操作 .git".into());
+    }
+    Ok(root.join(rel))
+}
+
+#[tauri::command]
+
+fn list_dir(root: String, rel: String) -> Result<Vec<DirEntryData>, String> {
+    let root_path = PathBuf::from(&root).canonicalize().map_err(|e| e.to_string())?;
+    let full = safe_join(&root_path, &rel)?;
+    let full = full.canonicalize().map_err(|e| e.to_string())?;
+    if !full.starts_with(&root_path) {
+        return Err("拒绝仓库外路径".into());
+    }
+    if !full.is_dir() {
+        return Err("不是文件夹".into());
+    }
+
+    let mut entries = Vec::new();
+    for item in fs::read_dir(&full).map_err(|e| e.to_string())? {
+        let item = item.map_err(|e| e.to_string())?;
+        let name = item.file_name().to_string_lossy().to_string();
+        if name == ".git" {
+            continue;
+        }
+        let file_type = item.file_type().map_err(|e| e.to_string())?;
+        let path = if rel.is_empty() {
+            name.clone()
+        } else {
+            format!("{rel}/{name}")
+        };
+        entries.push(DirEntryData {
+            name,
+            path,
+            is_dir: file_type.is_dir(),
+            is_symlink: file_type.is_symlink(),
+        });
+    }
+
+    entries.sort_by(|a, b| {
+        b.is_dir
+            .cmp(&a.is_dir)
+            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+    });
+    Ok(entries)
+}
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+
+struct SessionState {
+    last_workspace: Option<String>,
+    last_view: Option<String>,
+    recent: Vec<String>,
+}
+
+
+fn session_file(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    let dir = app
+        .path()
+        .app_data_dir()
+        .map_err(|e| e.to_string())?
+        .join("gits");
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    Ok(dir.join("session.json"))
+}
+
+#[tauri::command]
+
+fn load_session(app: tauri::AppHandle) -> SessionState {
+    let Ok(path) = session_file(&app) else {
+        return SessionState::default();
+    };
+    let Ok(raw) = fs::read_to_string(path) else {
+        return SessionState::default();
+    };
+    serde_json::from_str(&raw).unwrap_or_default()
+}
+
+#[tauri::command]
+
+fn save_session(app: tauri::AppHandle, session: SessionState) -> bool {
+    let Ok(path) = session_file(&app) else {
+        return false;
+    };
+    serde_json::to_string_pretty(&session)
+        .ok()
+        .and_then(|raw| fs::write(path, raw).ok())
+        .is_some()
+}
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -88,7 +564,12 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            git_version
+            git_version,
+            git_sync_state,
+            git_status,
+            list_dir,
+            load_session,
+            save_session
         ])
         .run(tauri::generate_context!())
         .expect("error while running Gits");
