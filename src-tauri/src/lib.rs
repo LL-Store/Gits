@@ -253,6 +253,82 @@ fn make_entry(
 
 #[tauri::command]
 
+fn git_stage(root: String, paths: Vec<String>) -> CommandResult {
+    let path = Path::new(&root);
+    if !path.is_dir() {
+        return CommandResult { ok: false, code: -1, stdout: String::new(), stderr: "仓库目录不存在".into() };
+    }
+    let mut args = vec!["add".to_string(), "-A".to_string(), "--".to_string()];
+    if paths.is_empty() {
+        args.push(".".to_string());
+    } else {
+        args.extend(paths);
+    }
+    git_in(path, &args)
+}
+
+#[tauri::command]
+
+fn git_unstage(root: String, paths: Vec<String>) -> CommandResult {
+    let path = Path::new(&root);
+    if !path.is_dir() {
+        return CommandResult { ok: false, code: -1, stdout: String::new(), stderr: "仓库目录不存在".into() };
+    }
+    let has_head = git_in(path, &["rev-parse", "--verify", "HEAD"]).ok;
+    let mut args = if has_head {
+        vec!["reset".to_string(), "-q".to_string(), "HEAD".to_string(), "--".to_string()]
+    } else {
+        vec!["rm".to_string(), "--cached".to_string(), "-r".to_string(), "-q".to_string(), "--".to_string()]
+    };
+    if paths.is_empty() {
+        args.push(".".to_string());
+    } else {
+        args.extend(paths);
+    }
+    git_in(path, &args)
+}
+
+#[tauri::command]
+
+fn git_discard(root: String, paths: Vec<String>) -> CommandResult {
+    let path = Path::new(&root);
+    if !path.is_dir() {
+        return CommandResult { ok: false, code: -1, stdout: String::new(), stderr: "仓库目录不存在".into() };
+    }
+    let mut args = vec!["restore".to_string(), "--worktree".to_string(), "--".to_string()];
+    if paths.is_empty() {
+        args.push(".".to_string());
+    } else {
+        args.extend(paths);
+    }
+    git_in(path, &args)
+}
+
+#[tauri::command]
+
+fn git_commit(root: String, message: String) -> CommandResult {
+    let path = Path::new(&root);
+    if !path.is_dir() {
+        return CommandResult { ok: false, code: -1, stdout: String::new(), stderr: "仓库目录不存在".into() };
+    }
+    if message.trim().is_empty() {
+        return CommandResult { ok: false, code: -1, stdout: String::new(), stderr: "提交说明不能为空".into() };
+    }
+    git_in(
+        path,
+        &[
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "--cleanup=strip",
+            "-m",
+            message.as_str(),
+        ],
+    )
+}
+
+#[tauri::command]
+
 fn git_status(path: String) -> GitStatus {
     let work_dir = PathBuf::from(&path);
     let top = git_in(&work_dir, &["rev-parse", "--show-toplevel"]);
@@ -718,6 +794,33 @@ fn fs_write_file(
 
 #[tauri::command]
 
+fn git_diff(root: String, path: String, staged: bool) -> CommandResult {
+    let root_path = PathBuf::from(&root);
+    let mut args = vec![
+        "diff",
+        "--no-ext-diff",
+        "--unified=3",
+        "--no-color",
+    ];
+    if staged {
+        args.push("--cached");
+    }
+    args.push("--");
+    args.push(&path);
+    git_in(&root_path, &args)
+}
+
+#[tauri::command]
+
+fn git_file_at_rev(root: String, path: String, rev: String) -> CommandResult {
+    let root_path = PathBuf::from(&root);
+    let spec = format!("{}:{}", rev, path);
+    git_in(&root_path, &["show", &spec])
+}
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+
 struct SessionState {
     last_workspace: Option<String>,
     last_view: Option<String>,
@@ -796,7 +899,13 @@ pub fn run() {
             save_session,
             read_file,
             fs_reveal_entry,
-            fs_write_file
+            fs_write_file,
+            git_stage,
+            git_unstage,
+            git_discard,
+            git_commit,
+            git_diff,
+            git_file_at_rev
         ])
         .run(tauri::generate_context!())
         .expect("error while running Gits");

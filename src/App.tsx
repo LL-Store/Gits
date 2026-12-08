@@ -1,5 +1,11 @@
 import { useEffect, useRef } from 'react';
+import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { DiffView } from '@/components/DiffView';
 import { EditorArea } from '@/components/EditorArea';
+import { Icon } from '@/components/Icon';
+import { IssuePanel } from '@/components/IssuePanel';
+import { OperationLogPanel } from '@/components/OperationLogPanel';
+import { Overview } from '@/components/Overview';
 import { Rail } from '@/components/Rail';
 import { Sidebar } from '@/components/Sidebar';
 import { Splitter } from '@/components/Splitter';
@@ -9,10 +15,14 @@ import { Welcome } from '@/components/Welcome';
 import { applyTheme } from '@/lib/theme';
 import { useRepoStore } from '@/stores/repo';
 import { useSettingsStore } from '@/stores/settings';
+import { useUiStore } from '@/stores/ui';
 
 function WorkspaceMain() {
   const status = useRepoStore((state) => state.status);
   const workspace = useRepoStore((state) => state.workspace);
+  const selection = useRepoStore((state) => state.selection);
+  const selectedPath = useRepoStore((state) => state.selectedPath);
+  const diff = useRepoStore((state) => state.diff);
 
   if (status === 'loading') {
     return (
@@ -24,7 +34,11 @@ function WorkspaceMain() {
 
   if (!workspace) return <Welcome />;
 
-  return <EditorArea />;
+  if (selection === 'diff' && selectedPath) {
+    return <DiffView path={selectedPath} diff={diff} />;
+  }
+
+  return <EditorArea fallback={<Overview />} />;
 }
 
 export function App() {
@@ -32,6 +46,10 @@ export function App() {
   const bootstrap = useRepoStore((state) => state.bootstrap);
   const workspace = useRepoStore((state) => state.workspace);
   const theme = useSettingsStore((state) => state.theme);
+  const toast = useUiStore((state) => state.toast);
+  const clearToast = useUiStore((state) => state.clearToast);
+  const appConfirm = useUiStore((state) => state.appConfirm);
+  const closeConfirm = useUiStore((state) => state.closeConfirm);
 
   useEffect(() => {
     if (booted.current) return;
@@ -48,6 +66,12 @@ export function App() {
     mql.addEventListener('change', onChange);
     return () => mql.removeEventListener('change', onChange);
   }, [theme]);
+
+  useEffect(() => {
+    if (!toast) return;
+    const timer = window.setTimeout(() => clearToast(), toast.tone === 'fail' ? 5200 : 3000);
+    return () => window.clearTimeout(timer);
+  }, [toast, clearToast]);
 
   return (
     <div className={`app ${workspace ? 'has-workspace' : 'no-workspace'}`}>
@@ -66,8 +90,17 @@ export function App() {
         <main className="main">
           <WorkspaceMain />
         </main>
+        {workspace && <OperationLogPanel />}
       </div>
       <StatusBar />
+      <IssuePanel />
+      {toast && (
+        <div className={`toast ${toast.tone}`}>
+          <Icon name={toast.tone === 'ok' ? 'check' : toast.tone === 'fail' ? 'x' : 'info'} size={14} />
+          {toast.text}
+        </div>
+      )}
+      {appConfirm && <ConfirmDialog state={appConfirm} busy={false} onCancel={closeConfirm} />}
     </div>
   );
 }

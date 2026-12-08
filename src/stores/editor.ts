@@ -27,16 +27,21 @@ export interface EditorTab {
 interface EditorState {
   tabs: EditorTab[];
   activeId: string | null;
-  jump: { path: string; line: number; token: number } | null;
+  openGraph: () => void;
   openFile: (file: FileContent, root: string) => void;
   activate: (id: string | null) => void;
+  activateWorkspace: () => void;
   setContent: (id: string, content: string) => void;
   closeTab: (id: string) => void;
   closeOthers: () => void;
   closeAll: () => void;
+  applyPathChange: (oldPath: string, newPath: string, isDir: boolean) => void;
+  closePath: (path: string, isDir: boolean) => void;
   save: (id?: string, force?: boolean) => Promise<boolean>;
   reload: (id?: string) => Promise<void>;
+  handleExternal: (paths: string[]) => Promise<void>;
   reset: () => void;
+  jump: { path: string; line: number; token: number } | null;
   requestJump: (path: string, line: number) => void;
   clearJump: () => void;
 }
@@ -56,8 +61,38 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
   activeId: null,
   jump: null,
 
-  requestJump: (path, line) => set({ jump: { path, line, token: Date.now() } }),
+  requestJump: (path, line) =>
+    set({ jump: { path, line, token: Date.now() } }),
+
   clearJump: () => set({ jump: null }),
+
+  openGraph: () => {
+    const existing = get().tabs.find((tab) => tab.kind === 'graph');
+    if (existing) {
+      set({ activeId: existing.id });
+      return;
+    }
+    const tab: EditorTab = {
+      id: GRAPH_ID,
+      kind: 'graph',
+      path: '',
+      title: '版本图',
+      root: '',
+      language: '',
+      content: '',
+      savedContent: '',
+      mtime: 0,
+      dirty: false,
+      binary: false,
+      tooLarge: false,
+      size: 0,
+      preview: null,
+      mime: null,
+      revision: 0,
+      externalChanged: false,
+    };
+    set((state) => ({ tabs: [tab, ...state.tabs], activeId: tab.id }));
+  },
 
   openFile: (file, root) => {
     const id = `file:${file.path}`;
@@ -113,6 +148,13 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
 
   activate: (id) => set({ activeId: id }),
 
+  activateWorkspace: () => {
+    const state = get();
+    const active = state.tabs.find((tab) => tab.id === state.activeId);
+    if (active && active.kind === 'file') return;
+    const lastFile = state.tabs.filter((tab) => tab.kind === 'file').at(-1);
+    set({ activeId: lastFile?.id ?? null });
+  },
 
   setContent: (id, content) =>
     set((state) => ({
@@ -123,7 +165,33 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
       ),
     })),
 
+  applyPathChange: (oldPath, newPath, isDir) => {
+    const state = get();
+    let nextActive = state.activeId;
+    const tabs = state.tabs.map((tab) => {
+      if (tab.kind !== 'file' || !pathMatches(tab.path, oldPath, isDir)) return tab;
+      const suffix = tab.path.slice(oldPath.length);
+      const nextPath = `${newPath}${suffix}`;
+      const nextId = `file:${nextPath}`;
+      if (state.activeId === tab.id) nextActive = nextId;
+      return { ...tab, id: nextId, path: nextPath, title: fileName(nextPath), language: fileLanguage(nextPath) };
+    });
+    set({ tabs, activeId: nextActive });
+  },
 
+  closePath: (path, isDir) => {
+    set((state) => {
+      const removed = state.tabs.filter((tab) => tab.kind === 'file' && pathMatches(tab.path, path, isDir));
+      if (!removed.length) {
+        return state;
+      }
+      const tabs = state.tabs.filter((tab) => !removed.some((item) => item.id === tab.id));
+      const activeId = state.activeId && removed.some((tab) => tab.id === state.activeId)
+        ? tabs.filter((tab) => tab.kind === 'file').at(-1)?.id ?? tabs[0]?.id ?? null
+        : state.activeId;
+      return { tabs, activeId };
+    });
+  },
 
   closeTab: (id) => {
     const tab = get().tabs.find((item) => item.id === id);
@@ -268,6 +336,48 @@ export const useEditorStore = create<EditorState>()((set, get) => ({
 
 
   // 磁盘上被外部修改/删除的文件：干净标签直接跟上磁盘，脏标签只标记冲突等用户决定。
+  handleExternal: async (paths) => {
+    const targets = get().tabs.filter(
+      (tab) => tab.kind === 'file' && paths.some((path) => path === tab.path || tab.path.startsWith(`${path}/`)),
+    );
+    for (const tab of targets) {
+      try {
+        const file = await readFile(tab.root, tab.path);
+        if (file.mtime === tab.mtime) continue;
+        if (tab.dirty) {
+          set((state) => ({
+            tabs: state.tabs.map((item) => (item.id === tab.id ? { ...item, externalChanged: true } : item)),
+          }));
+          continue;
+        }
+        set((state) => ({
+          tabs: state.tabs.map((item) =>
+            item.id === tab.id
+              ? {
+                  ...item,
+                  content: file.content,
+                  savedContent: file.content,
+                  mtime: file.mtime,
+                  dirty: false,
+                  binary: file.binary,
+                  tooLarge: file.tooLarge,
+                  size: file.size,
+                  preview: file.preview ?? null,
+                  mime: file.mime ?? null,
+                  externalChanged: false,
+                  revision: item.revision + 1,
+                }
+              : item,
+          ),
+        }));
+      } catch {
+        // 文件已被外部删除：保留标签内容，只提示一次，避免直接丢掉用户没保存的东西
+        set((state) => ({
+          tabs: state.tabs.map((item) => (item.id === tab.id ? { ...item, externalChanged: true } : item)),
+        }));
+      }
+    }
+  },
 
   reset: () => set({ tabs: [], activeId: null }),
 }));
