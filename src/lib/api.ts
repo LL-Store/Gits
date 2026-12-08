@@ -5,6 +5,7 @@ import type {
   CommandResult,
   DirEntry,
   FileContent,
+  FileWriteResult,
   GitStatus,
   RemoteEntry,
   SessionState,
@@ -104,6 +105,23 @@ export async function openFileDialog(): Promise<string | null> {
     title: '打开文件',
   });
   return typeof selected === 'string' ? selected : null;
+}
+
+export async function fsRevealEntry(root: string, rel: string): Promise<void> {
+  if (!isTauri()) return;
+  return invoke('fs_reveal_entry', { root, rel });
+}
+
+export async function writeFile(
+  root: string,
+  rel: string,
+  content: string,
+  mtime?: number,
+): Promise<FileWriteResult> {
+  if (!isTauri()) {
+    return { mtime: Date.now(), conflict: false };
+  }
+  return invoke<FileWriteResult>('fs_write_file', { root, rel, content, mtime: mtime ?? null });
 }
 
 const SESSION_KEY = 'gits.session';

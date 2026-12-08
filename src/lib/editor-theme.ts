@@ -1,0 +1,66 @@
+import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
+import { tags } from '@lezer/highlight';
+import { EditorView } from '@codemirror/view';
+
+/** 编辑器与只读对比视图共用的主题与高亮，保证两边看起来是同一个编辑器。 */
+export const gitsHighlight = HighlightStyle.define([
+  { tag: tags.keyword, color: 'var(--cm-keyword)' },
+  { tag: [tags.controlKeyword, tags.moduleKeyword], color: 'var(--cm-keyword)' },
+  { tag: [tags.definitionKeyword, tags.modifier], color: 'var(--cm-keyword)' },
+  { tag: [tags.name, tags.variableName], color: 'var(--cm-name)' },
+  { tag: [tags.function(tags.variableName), tags.function(tags.propertyName)], color: 'var(--cm-function)' },
+  { tag: [tags.typeName, tags.className, tags.namespace], color: 'var(--cm-type)' },
+  { tag: [tags.propertyName, tags.attributeName], color: 'var(--cm-property)' },
+  { tag: [tags.string, tags.special(tags.string)], color: 'var(--cm-string)' },
+  { tag: [tags.number, tags.bool, tags.null], color: 'var(--cm-number)' },
+  { tag: [tags.comment, tags.lineComment, tags.blockComment], color: 'var(--cm-comment)', fontStyle: 'italic' },
+  { tag: [tags.operator, tags.punctuation, tags.separator], color: 'var(--cm-operator)' },
+  { tag: [tags.tagName, tags.angleBracket], color: 'var(--cm-tag)' },
+  { tag: [tags.heading, tags.heading1, tags.heading2, tags.heading3, tags.heading4, tags.heading5, tags.heading6, tags.strong], color: 'var(--cm-heading)', fontWeight: '600' },
+  { tag: tags.emphasis, fontStyle: 'italic' },
+  { tag: tags.quote, color: 'var(--cm-keyword)' },
+  { tag: tags.monospace, color: 'var(--cm-property)' },
+  { tag: tags.escape, color: 'var(--cm-number)' },
+  { tag: tags.link, color: 'var(--cm-link)', textDecoration: 'underline' },
+  { tag: tags.invalid, color: 'var(--del)' },
+]);
+
+export const gitsTheme = EditorView.theme({
+  '&': {
+    height: '100%',
+    color: 'var(--text)',
+    backgroundColor: 'var(--bg-main)',
+    fontSize: 'var(--code-size)',
+  },
+  '.cm-scroller': {
+    fontFamily: 'var(--mono)',
+    lineHeight: '1.65',
+    overflow: 'auto',
+  },
+  '.cm-content': {
+    padding: '10px 0 40px',
+    caretColor: 'var(--text)',
+  },
+  '.cm-line': { padding: '0 14px 0 8px' },
+  '.cm-gutters': {
+    backgroundColor: 'var(--bg-main)',
+    color: 'var(--text-3)',
+    borderRight: '1px solid var(--border-soft)',
+    fontFamily: 'var(--mono)',
+  },
+  '.cm-lineNumbers .cm-gutterElement': { padding: '0 10px 0 14px', minWidth: '38px' },
+  '.cm-foldGutter .cm-gutterElement': { padding: '0 4px' },
+  '.cm-activeLine': { backgroundColor: 'var(--bg-active-row)' },
+  '.cm-activeLineGutter': { backgroundColor: 'var(--bg-active-row)', color: 'var(--text)' },
+  '.cm-selectionBackground, ::selection': { backgroundColor: 'var(--accent-weak)' },
+  '&.cm-focused .cm-selectionBackground': { backgroundColor: 'var(--accent-weak)' },
+  '.cm-cursor': { borderLeftColor: 'var(--text)' },
+  '.cm-matchingBracket': { backgroundColor: 'var(--accent-weak)', outline: '1px solid var(--accent-line)' },
+  '.cm-searchMatch': { backgroundColor: 'var(--cm-search)', outline: '1px solid var(--accent-line)' },
+  '.cm-panels': { backgroundColor: 'var(--bg-elev)', color: 'var(--text)' },
+  '.cm-tooltip': { backgroundColor: 'var(--bg-elev)', border: '1px solid var(--border)' },
+  '.cm-foldPlaceholder': { backgroundColor: 'var(--bg-sel)', border: '1px solid var(--border)', color: 'var(--text-2)' },
+});
+
+
+export { syntaxHighlighting };

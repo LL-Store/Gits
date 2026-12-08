@@ -20,6 +20,7 @@ import {
   gitRemotes,
 } from '@/lib/api';
 import { DEMO_ROOT } from '@/lib/demo';
+import { useEditorStore } from '@/stores/editor';
 import { useUiStore } from '@/stores/ui';
 
 export interface Workspace {
@@ -373,6 +374,7 @@ export const useRepoStore = create<RepoState>()((set, get) => ({
     try {
       const file = await readFile(workspace.root, path);
       set({ file, fileLoading: false });
+      useEditorStore.getState().openFile(file, workspace.root);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       set({ fileLoading: false });
@@ -392,6 +394,7 @@ export const useRepoStore = create<RepoState>()((set, get) => ({
       file: null,
       syncState: null,
     });
+    useEditorStore.getState().reset();
     useUiStore.getState().setView('workspace');
     persistSnapshot({ workspace: null, recent: get().recent });
   },

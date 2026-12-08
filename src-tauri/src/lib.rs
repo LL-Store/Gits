@@ -494,6 +494,230 @@ fn list_dir(root: String, rel: String) -> Result<Vec<DirEntryData>, String> {
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
 
+struct FileContent {
+    path: String,
+    name: String,
+    content: String,
+    binary: bool,
+    too_large: bool,
+    size: u64,
+    mtime: u64,
+    preview: Option<String>,
+    mime: Option<String>,
+}
+
+#[derive(Serialize, Default, Clone)]
+#[serde(rename_all = "camelCase")]
+
+struct FileWriteResult {
+    mtime: u64,
+    conflict: bool,
+}
+
+
+fn file_mtime(full: &Path) -> Result<u64, String> {
+    let modified = fs::metadata(full)
+        .map_err(|e| e.to_string())?
+        .modified()
+        .map_err(|e| e.to_string())?;
+    Ok(modified
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(|e| e.to_string())?
+        .as_millis() as u64)
+}
+
+
+fn safe_existing_path(root: &Path, rel: &str) -> Result<PathBuf, String> {
+    if rel.trim().is_empty() {
+        return Err("不能操作仓库根目录".into());
+    }
+    let full = safe_join(root, rel)?.canonicalize().map_err(|e| e.to_string())?;
+    if !full.starts_with(root) || full == root {
+        return Err("拒绝仓库外路径".into());
+    }
+    Ok(full)
+}
+
+#[tauri::command]
+
+fn fs_reveal_entry(root: String, rel: String) -> Result<(), String> {
+    let root_path = PathBuf::from(&root).canonicalize().map_err(|e| e.to_string())?;
+    let rel = if rel == "." { String::new() } else { rel };
+    let full = if rel.trim().is_empty() {
+        root_path.clone()
+    } else {
+        safe_existing_path(&root_path, &rel)?
+    };
+
+    #[cfg(target_os = "macos")]
+    {
+        let status = Command::new("open")
+            .arg("-R")
+            .arg(&full)
+            .status()
+            .map_err(|e| e.to_string())?;
+        if status.success() {
+            return Ok(());
+        }
+        return Err("Finder 未能定位这个文件".into());
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        let status = Command::new("explorer")
+            .arg("/select,")
+            .arg(&full)
+            .status()
+            .map_err(|e| e.to_string())?;
+        if status.success() { return Ok(()); }
+        return Err("资源管理器未能定位这个文件".into());
+    }
+
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        let parent = full.parent().unwrap_or(&root_path);
+        let status = Command::new("xdg-open")
+            .arg(parent)
+            .status()
+            .map_err(|e| e.to_string())?;
+        if status.success() { return Ok(()); }
+        return Err("文件管理器未能打开这个目录".into());
+    }
+}
+
+#[tauri::command]
+
+fn image_mime(name: &str) -> Option<&'static str> {
+    let ext = Path::new(name).extension()?.to_string_lossy().to_lowercase();
+    match ext.as_str() {
+        "png" => Some("image/png"),
+        "jpg" | "jpeg" => Some("image/jpeg"),
+        "gif" => Some("image/gif"),
+        "webp" => Some("image/webp"),
+        "bmp" => Some("image/bmp"),
+        "ico" => Some("image/x-icon"),
+        "avif" => Some("image/avif"),
+        _ => None,
+    }
+}
+
+#[tauri::command]
+
+fn read_file(root: String, rel: String) -> Result<FileContent, String> {
+    let root_path = PathBuf::from(&root).canonicalize().map_err(|e| e.to_string())?;
+    let full = safe_join(&root_path, &rel)?.canonicalize().map_err(|e| e.to_string())?;
+    if !full.starts_with(&root_path) {
+        return Err("拒绝仓库外路径".into());
+    }
+    let meta = fs::metadata(&full).map_err(|e| e.to_string())?;
+    if meta.is_dir() {
+        return Err("这是一个文件夹".into());
+    }
+
+    let name = full
+        .file_name()
+        .map(|s| s.to_string_lossy().to_string())
+        .unwrap_or_else(|| rel.clone());
+    let size = meta.len();
+    let mime_label = image_mime(&name).map(str::to_string);
+
+    if size > 20 * 1024 * 1024 {
+        return Ok(FileContent {
+            path: rel,
+            name,
+            content: String::new(),
+            binary: false,
+            too_large: true,
+            size,
+            mtime: file_mtime(&full)?,
+            preview: None,
+            mime: mime_label,
+        });
+    }
+
+    let bytes = fs::read(&full).map_err(|e| e.to_string())?;
+    let has_nul = bytes.iter().take(8192).any(|b| *b == 0);
+    let mime = image_mime(&name);
+    let preview = if mime.is_some() && size <= 12 * 1024 * 1024 {
+        mime.map(|value| format!("data:{};base64,{}", value, BASE64.encode(&bytes)))
+    } else {
+        None
+    };
+    let utf8 = String::from_utf8(bytes);
+    let binary = has_nul || utf8.is_err();
+    let content = if binary {
+        String::new()
+    } else {
+        utf8.unwrap_or_default()
+    };
+
+    Ok(FileContent {
+        path: rel,
+        name,
+        content,
+        binary,
+        too_large: size > 5 * 1024 * 1024,
+        size,
+        mtime: file_mtime(&full)?,
+        preview,
+        mime: mime.map(str::to_string),
+    })
+}
+
+
+static SAVE_SEQ: AtomicU64 = AtomicU64::new(0);
+
+#[tauri::command]
+
+fn fs_write_file(
+    root: String,
+    rel: String,
+    content: String,
+    expected_mtime: Option<u64>,
+) -> Result<FileWriteResult, String> {
+    let root_path = PathBuf::from(&root).canonicalize().map_err(|e| e.to_string())?;
+    let full = safe_existing_path(&root_path, &rel)?;
+    if full.is_dir() {
+        return Err("这是一个文件夹".into());
+    }
+    let current = file_mtime(&full)?;
+    if let Some(expected) = expected_mtime {
+        if current != expected {
+            return Ok(FileWriteResult { mtime: current, conflict: true });
+        }
+    }
+
+    let parent = full.parent().ok_or_else(|| "无效路径".to_string())?;
+    if !parent.starts_with(&root_path) {
+        return Err("拒绝仓库外路径".into());
+    }
+    let file_name = full
+        .file_name()
+        .map(|s| s.to_string_lossy().to_string())
+        .unwrap_or_else(|| "file".to_string());
+    let seq = SAVE_SEQ.fetch_add(1, Ordering::Relaxed);
+    let temp = parent.join(format!(
+        ".{file_name}.gits-{}-{seq}.tmp",
+        std::process::id()
+    ));
+    let permissions = fs::metadata(&full).map_err(|e| e.to_string())?.permissions();
+    if let Err(error) = fs::write(&temp, content) {
+        let _ = fs::remove_file(&temp);
+        return Err(error.to_string());
+    }
+    if let Err(error) = fs::set_permissions(&temp, permissions) {
+        let _ = fs::remove_file(&temp);
+        return Err(error.to_string());
+    }
+    fs::rename(&temp, &full).map_err(|e| {
+        let _ = fs::remove_file(&temp);
+        e.to_string()
+    })?;
+    Ok(FileWriteResult { mtime: file_mtime(&full)?, conflict: false })
+}
+
+#[tauri::command]
+
 struct SessionState {
     last_workspace: Option<String>,
     last_view: Option<String>,
@@ -569,7 +793,10 @@ pub fn run() {
             git_status,
             list_dir,
             load_session,
-            save_session
+            save_session,
+            read_file,
+            fs_reveal_entry,
+            fs_write_file
         ])
         .run(tauri::generate_context!())
         .expect("error while running Gits");

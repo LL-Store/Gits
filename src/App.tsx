@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { EditorArea } from '@/components/EditorArea';
 import { Rail } from '@/components/Rail';
 import { Sidebar } from '@/components/Sidebar';
 import { Splitter } from '@/components/Splitter';
@@ -23,19 +24,7 @@ function WorkspaceMain() {
 
   if (!workspace) return <Welcome />;
 
-  return (
-    <div className="pane">
-      <div className="pane-head">
-        <span className="pane-kicker">工作区</span>
-        <span className="pane-title">{workspace.name}</span>
-        <span className="badge-muted">{workspace.entries.length} 项更改</span>
-      </div>
-      <div className="empty-main">
-        <b>编辑区还在路上</b>
-        <p>文件树已经能读取仓库内容；下一步接入编辑器与差异视图。</p>
-      </div>
-    </div>
-  );
+  return <EditorArea />;
 }
 
 export function App() {
