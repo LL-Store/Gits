@@ -42,6 +42,7 @@ function TreeRow({ entry, depth }: { entry: DirEntry; depth: number }) {
 
 function TreeLevel({ dir, depth }: { dir: string; depth: number }) {
   const entries = useRepoStore((state) => state.tree[dir]);
+
   const visible = useMemo(
     () => (entries ?? []).filter((entry) => entry.name !== '.git'),
     [entries],
@@ -74,6 +75,10 @@ function TreeChildren({ dir, depth }: { dir: string; depth: number }) {
 export function Sidebar() {
   const workspace = useRepoStore((state) => state.workspace);
   const openWorkspace = useRepoStore((state) => state.openWorkspace);
+  const reloadTree = useRepoStore((state) => state.reloadTree);
+  const collapseAllDirs = useRepoStore((state) => state.collapseAllDirs);
+  const expandAllDirs = useRepoStore((state) => state.expandAllDirs);
+  const hasExpanded = useRepoStore((state) => state.treeHasExpandedDirs)();
 
   const pick = async () => {
     const path = await openFolderDialog();
@@ -89,6 +94,19 @@ export function Sidebar() {
         <span className="grow" />
         <button className="icon-btn" title="打开文件夹" onClick={() => void pick()}>
           <Icon name="folderOpen" size={14} />
+        </button>
+        <button className="icon-btn" title="刷新" onClick={() => void reloadTree()}>
+          <Icon name="refresh" size={14} />
+        </button>
+        <button
+          className="icon-btn"
+          title={hasExpanded ? '全部折叠' : '全部展开'}
+          onClick={() => {
+            if (hasExpanded) collapseAllDirs();
+            else void expandAllDirs();
+          }}
+        >
+          <Icon name={hasExpanded ? 'collapseAll' : 'expandAll'} size={14} />
         </button>
       </div>
       <div className="tree">
