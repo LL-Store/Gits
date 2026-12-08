@@ -821,6 +821,184 @@ fn git_file_at_rev(root: String, path: String, rev: String) -> CommandResult {
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
 
+struct GitCommit {
+    hash: String,
+    parents: Vec<String>,
+    author: String,
+    email: String,
+    timestamp: i64,
+    subject: String,
+    refs: Vec<String>,
+}
+
+#[derive(Serialize, Clone, Default)]
+#[serde(rename_all = "camelCase")]
+
+struct GitLogResult {
+    commits: Vec<GitCommit>,
+    total: u32,
+    error: Option<String>,
+}
+
+#[tauri::command]
+
+fn git_log(root: String, scope: String, limit: u32, skip: u32) -> GitLogResult {
+    let root_path = PathBuf::from(root);
+    let mut args: Vec<String> = vec![
+        "log".into(),
+        "--date-order".into(),
+        "--decorate=short".into(),
+        "--pretty=format:%H%x1f%P%x1f%an%x1f%ae%x1f%at%x1f%s%x1f%D%x1e".into(),
+        format!("--max-count={}", limit.clamp(1, 2000)),
+        format!("--skip={}", skip),
+    ];
+    if scope == "all" {
+        // 只跟分支 / 标签 / 远程引用走：--all 会连带 refs/original（filter-branch 备份）、
+        // refs/stash 等内部引用，历史图里就会出现已被重写掉的幽灵提交。
+        args.push("--branches".into());
+        args.push("--tags".into());
+        args.push("--remotes".into());
+    }
+
+    let out = git_in(&root_path, &args);
+    if !out.ok {
+        return GitLogResult {
+            commits: Vec::new(),
+            total: 0,
+            error: Some(out.stderr.trim().to_string()),
+        };
+    }
+
+    let mut count_args: Vec<String> = vec!["rev-list".into(), "--count".into()];
+    if scope == "all" {
+        count_args.push("--branches".into());
+        count_args.push("--tags".into());
+        count_args.push("--remotes".into());
+    } else {
+        count_args.push("HEAD".into());
+    }
+    let count_out = git_in(&root_path, &count_args);
+    let total = count_out.stdout.trim().parse().unwrap_or(0);
+
+    let mut commits = Vec::new();
+    for record in out.stdout.split('\x1e') {
+        let record = record.trim_start_matches('\n');
+        if record.is_empty() {
+            continue;
+        }
+        let fields: Vec<&str> = record.split('\x1f').collect();
+        if fields.len() < 7 {
+            continue;
+        }
+        commits.push(GitCommit {
+            hash: fields[0].to_string(),
+            parents: fields[1]
+                .split_whitespace()
+                .map(|item| item.to_string())
+                .collect(),
+            author: fields[2].to_string(),
+            email: fields[3].to_string(),
+            timestamp: fields[4].parse().unwrap_or(0),
+            subject: fields[5].to_string(),
+            refs: fields[6]
+                .split(", ")
+                .map(|item| item.trim().to_string())
+                .filter(|item| !item.is_empty())
+                .collect(),
+        });
+    }
+
+    GitLogResult {
+        commits,
+        total,
+        error: None,
+    }
+}
+
+#[derive(Serialize, Clone, Default)]
+#[serde(rename_all = "camelCase")]
+
+struct GitCommitFile {
+    path: String,
+    additions: i64,
+    deletions: i64,
+    binary: bool,
+}
+
+#[derive(Serialize, Clone, Default)]
+#[serde(rename_all = "camelCase")]
+
+struct GitCommitDetail {
+    body: String,
+    files: Vec<GitCommitFile>,
+    error: Option<String>,
+}
+
+#[tauri::command]
+
+fn git_commit_detail(root: String, sha: String) -> GitCommitDetail {
+    let root_path = PathBuf::from(root);
+    let body = git_in(
+        &root_path,
+        &["show", "-s", "--format=%B", sha.as_str()],
+    );
+    if !body.ok {
+        return GitCommitDetail {
+            body: String::new(),
+            files: Vec::new(),
+            error: Some(body.stderr.trim().to_string()),
+        };
+    }
+
+    let files_out = git_in(
+        &root_path,
+        &[
+            "show",
+            "--no-ext-diff",
+            "--numstat",
+            "--no-renames",
+            "--pretty=format:",
+            sha.as_str(),
+        ],
+    );
+
+    let mut files = Vec::new();
+    for line in files_out.stdout.lines() {
+        let fields: Vec<&str> = line.split('\t').collect();
+        if fields.len() < 3 {
+            continue;
+        }
+        let binary = fields[0] == "-" || fields[1] == "-";
+        files.push(GitCommitFile {
+            path: fields[2].to_string(),
+            additions: if binary {
+                0
+            } else {
+                fields[0].parse().unwrap_or(0)
+            },
+            deletions: if binary {
+                0
+            } else {
+                fields[1].parse().unwrap_or(0)
+            },
+            binary,
+        });
+    }
+
+    GitCommitDetail {
+        body: body.stdout.trim_end().to_string(),
+        files,
+        error: if files_out.ok {
+            None
+        } else {
+            Some(files_out.stderr.trim().to_string())
+        },
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Default)]
+#[serde(rename_all = "camelCase")]
+
 struct SessionState {
     last_workspace: Option<String>,
     last_view: Option<String>,
@@ -905,7 +1083,9 @@ pub fn run() {
             git_discard,
             git_commit,
             git_diff,
-            git_file_at_rev
+            git_file_at_rev,
+            git_log,
+            git_commit_detail
         ])
         .run(tauri::generate_context!())
         .expect("error while running Gits");

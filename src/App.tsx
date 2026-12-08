@@ -2,12 +2,14 @@ import { useEffect, useRef } from 'react';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { DiffView } from '@/components/DiffView';
 import { EditorArea } from '@/components/EditorArea';
+import { HistoryView } from '@/components/HistoryView';
 import { Icon } from '@/components/Icon';
 import { IssuePanel } from '@/components/IssuePanel';
 import { OperationLogPanel } from '@/components/OperationLogPanel';
 import { Overview } from '@/components/Overview';
 import { Rail } from '@/components/Rail';
 import { Sidebar } from '@/components/Sidebar';
+import { HistorySidebar } from '@/components/SidePanels';
 import { Splitter } from '@/components/Splitter';
 import { StatusBar } from '@/components/StatusBar';
 import { TitleBar } from '@/components/TitleBar';
@@ -39,6 +41,29 @@ function WorkspaceMain() {
   }
 
   return <EditorArea fallback={<Overview />} />;
+}
+
+function ViewMain() {
+  const view = useUiStore((state) => state.view);
+
+  switch (view) {
+    case 'graph':
+    case 'history':
+      return <HistoryView />;
+    default:
+      return <WorkspaceMain />;
+  }
+}
+
+function ShellSidebar() {
+  const view = useUiStore((state) => state.view);
+  switch (view) {
+    case 'graph':
+    case 'history':
+      return <HistorySidebar />;
+    default:
+      return <Sidebar />;
+  }
 }
 
 export function App() {
@@ -78,7 +103,7 @@ export function App() {
       <TitleBar />
       <div className="body-row">
         <Rail />
-        <Sidebar />
+        <ShellSidebar />
         <Splitter
           value={276}
           min={200}
@@ -88,7 +113,7 @@ export function App() {
           onCommit={(width) => document.documentElement.style.setProperty('--side-w', `${width}px`)}
         />
         <main className="main">
-          <WorkspaceMain />
+          <ViewMain />
         </main>
         {workspace && <OperationLogPanel />}
       </div>
