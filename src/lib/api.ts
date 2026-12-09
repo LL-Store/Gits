@@ -416,6 +416,24 @@ export async function fsRevealEntry(root: string, rel: string): Promise<void> {
   return invoke('fs_reveal_entry', { root, rel });
 }
 
+/** 用系统默认浏览器打开本地文件 */
+export async function openInDefault(root: string, rel: string): Promise<void> {
+  if (!isTauri()) return;
+  await invoke('open_in_default', { root, rel });
+}
+
+/** 用禁用网页安全策略的独立浏览器实例打开本地文件（需先经用户确认） */
+export async function openInCrossBrowser(root: string, rel: string): Promise<void> {
+  if (!isTauri()) return;
+  await invoke('open_in_cross_browser', { root, rel });
+}
+
+/** 启动一个禁用网页安全策略的独立空白浏览器实例 */
+export async function openCrossBrowserBlank(): Promise<void> {
+  if (!isTauri()) return;
+  await invoke('open_cross_browser_blank');
+}
+
 export async function openTerminal(root: string): Promise<CommandResult> {
   if (!isTauri()) return ok('terminal demo');
   return invoke<CommandResult>('open_terminal', { root });

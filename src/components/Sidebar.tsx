@@ -6,7 +6,7 @@ import { ContextMenu, type ContextMenuState } from '@/components/ContextMenu';
 import { FileActionDialog, type FileDialogState } from '@/components/FileActionDialog';
 import { Icon } from '@/components/Icon';
 import { StashPanel } from '@/components/StashPanel';
-import { openDetachedWindow, openFolderDialog } from '@/lib/api';
+import { openDetachedWindow, openFolderDialog, openInDefault, openInCrossBrowser, openCrossBrowserBlank } from '@/lib/api';
 import { useNewEntryStore } from '@/stores/new-entry';
 import { useSyncStore } from '@/stores/sync';
 import { revealInFinder } from '@/lib/file-actions';
@@ -465,6 +465,40 @@ export function Sidebar() {
     void revealInFinder(workspace.root, entry?.path ?? '');
   };
 
+  const openHtmlInDefault = (entry: DirEntry) => {
+    if (!workspace) return;
+    openInDefault(workspace.root, entry.path).catch((error) => {
+      const message = error instanceof Error ? error.message : String(error);
+      showToast(message, 'fail');
+    });
+  };
+
+  const openBlankCrossBrowser = () => {
+    openCrossBrowserBlank().catch((error) => {
+      const message = error instanceof Error ? error.message : String(error);
+      showToast(message, 'fail');
+    });
+  };
+
+  const confirmOpenCrossBrowser = (entry: DirEntry) => {
+    if (!workspace) return;
+    setConfirm({
+      title: '以跨域模式打开？',
+      message: '将禁用网页安全策略、使用独立浏览器实例打开该 HTML，本地页面可能跨域读取文件并发起网络请求。仅在你信任该文件时继续。',
+      confirmLabel: '仍要打开',
+      danger: true,
+      onConfirm: async () => {
+        try {
+          await openInCrossBrowser(workspace.root, entry.path);
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          showToast(message, 'fail');
+        }
+        setConfirm(null);
+      },
+    });
+  };
+
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'F2' || event.metaKey || event.ctrlKey || event.altKey) return;
@@ -484,6 +518,7 @@ export function Sidebar() {
   const openMenu = (event: React.MouseEvent, entry: DirEntry) => {
     event.preventDefault();
     event.stopPropagation();
+    const isHtml = /\.(html|htm)$/i.test(entry.name);
     const items = entry.isDir
       ? [
           { label: '新建文件', icon: 'filePlus', onSelect: () => setFileDialog({ kind: 'newFile', parent: entry.path }) },
@@ -523,6 +558,12 @@ export function Sidebar() {
             },
           },
           { label: '在新窗口打开', icon: 'external', separatorBefore: true, onSelect: () => openFileWindow(entry) },
+          ...(isHtml
+            ? [
+                { label: '用默认浏览器打开', icon: 'external', onSelect: () => openHtmlInDefault(entry) },
+                { label: '用跨域浏览器打开', icon: 'external', onSelect: () => confirmOpenCrossBrowser(entry) },
+              ]
+            : []),
           { label: '在 Finder 中显示', icon: 'folderOpen', onSelect: () => revealEntry(entry) },
           { label: '在此处打开命令行', icon: 'terminal', onSelect: () => void openTerminalAt(terminalTargetOf(entry.path, false)) },
           { label: '重命名', icon: 'edit', separatorBefore: true, onSelect: () => setFileDialog({ kind: 'rename', entry }) },
@@ -872,6 +913,14 @@ export function Sidebar() {
           onClick={() => void openWorkspaceTerminal()}
         >
           <Icon name="terminal" size={14} />
+        </button>
+        <button
+          className="icon-btn"
+          title="打开跨域浏览器（独立实例，禁用网页安全策略）"
+          aria-label="打开跨域浏览器"
+          onClick={openBlankCrossBrowser}
+        >
+          <Icon name="browser" size={14} />
         </button>
         <button
           className="icon-btn"

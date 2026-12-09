@@ -19,6 +19,22 @@
     "active": true,
     "targets": "all",
     "category": "DeveloperTool",
+    "fileAssociations": [
+      {
+        "name": "文件夹",
+        "role": "Editor",
+        "rank": "Alternate",
+        "contentTypes": ["public.folder"],
+        "ext": []
+      },
+      {
+        "name": "源码与文本文件",
+        "role": "Editor",
+        "rank": "Alternate",
+        "contentTypes": ["public.data"],
+        "ext": ["html", "htm", "js", "ts", "tsx", "vue", "json", "md", "css", "scss", "rs", "go", "java", "py", "toml", "yml", "yaml", "xml", "c", "h", "cpp", "sh", "gitignore", "gitattributes"]
+      }
+    ],
     "shortDescription": "一个会解释命令的 Git 客户端",
     "longDescription": "Gits 把每一次点击翻译成一条能看懂的 git 命令，同时提供文件树、变更、差异和轻量编辑能力。",
     "icon": [

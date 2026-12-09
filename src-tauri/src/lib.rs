@@ -1364,6 +1364,141 @@ fn open_url(url: String) -> Result<(), String> {
     }
 }
 
+fn existing_full_path(root: &str, rel: &str) -> Result<PathBuf, String> {
+    let root_path = PathBuf::from(root).canonicalize().map_err(|e| e.to_string())?;
+    safe_existing_path(&root_path, rel)
+}
+
+#[tauri::command]
+fn open_in_default(root: String, rel: String) -> Result<(), String> {
+    let full = existing_full_path(&root, &rel)?;
+
+    #[cfg(target_os = "macos")]
+    {
+        let status = Command::new("open").arg(&full).status().map_err(|e| e.to_string())?;
+        return if status.success() { Ok(()) } else { Err("未能在默认浏览器中打开".into()) };
+    }
+    #[cfg(target_os = "windows")]
+    {
+        let status = Command::new("cmd").args(["/c", "start", "", &full]).status().map_err(|e| e.to_string())?;
+        return if status.success() { Ok(()) } else { Err("未能在默认浏览器中打开".into()) };
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        let status = Command::new("xdg-open").arg(&full).status().map_err(|e| e.to_string())?;
+        return if status.success() { Ok(()) } else { Err("未能在默认浏览器中打开".into()) };
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn cross_browser_candidates() -> Vec<PathBuf> {
+    let home = std::env::var("HOME").map(PathBuf::from).unwrap_or_default();
+    vec![
+        PathBuf::from("/Applications/Google Chrome.app"),
+        PathBuf::from("/Applications/Microsoft Edge.app"),
+        PathBuf::from("/Applications/Chromium.app"),
+        home.join("Applications/Google Chrome.app"),
+    ]
+}
+
+#[cfg(target_os = "windows")]
+fn cross_browser_candidates() -> Vec<PathBuf> {
+    let pf = std::env::var("ProgramFiles").unwrap_or_default();
+    let pfx = std::env::var("ProgramFiles(x86)").unwrap_or_default();
+    vec![
+        PathBuf::from(&pf).join("Google/Chrome/Application/chrome.exe"),
+        PathBuf::from(&pfx).join("Google/Chrome/Application/chrome.exe"),
+        PathBuf::from(&pfx).join("Microsoft/Edge/Application/msedge.exe"),
+        PathBuf::from(&pf).join("Microsoft/Edge/Application/msedge.exe"),
+        PathBuf::from(&pf).join("Chromium/Application/chrome.exe"),
+    ]
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn cross_browser_candidates() -> Vec<PathBuf> {
+    ["google-chrome", "microsoft-edge", "chromium", "chromium-browser"]
+        .into_iter()
+        .map(PathBuf::from)
+        .collect()
+}
+
+fn detect_cross_browser() -> Option<PathBuf> {
+    for candidate in cross_browser_candidates() {
+        #[cfg(all(unix, not(target_os = "macos")))]
+        {
+            if Command::new(&candidate).arg("--version").output().is_ok() {
+                return Some(candidate);
+            }
+        }
+        #[cfg(not(all(unix, not(target_os = "macos"))))]
+        {
+            if candidate.exists() {
+                return Some(candidate);
+            }
+        }
+    }
+    None
+}
+
+fn file_url(path: &Path) -> Result<String, String> {
+    tauri::Url::from_file_path(path)
+        .map(|url| url.to_string())
+        .map_err(|_| format!("无法把本地路径转为 file:// 地址：{}", path.display()))
+}
+
+fn launch_cross_browser(target: Option<&Path>) -> Result<(), String> {
+    let browser = detect_cross_browser().ok_or("未找到可用的 Chrome / Edge / Chromium")?;
+    let profile = std::env::temp_dir().join("gits-cross-browser-profile");
+    fs::create_dir_all(&profile).map_err(|e| e.to_string())?;
+
+    let mut flags: Vec<String> = vec![
+        "--disable-web-security".into(),
+        "--allow-file-access-from-files".into(),
+        format!("--user-data-dir={}", profile.display()),
+        "--no-first-run".into(),
+        "--no-default-browser-check".into(),
+        "--new-window".into(),
+    ];
+    if let Some(path) = target {
+        flags.push(file_url(path)?);
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        // 直接 exec .app 内二进制缺少 bundle 激活上下文，进程会立即退出；
+        // 必须经 LaunchServices（open -n -a）拉起独立实例。
+        let mut open = Command::new("open");
+        open.arg("-n").arg("-a").arg(&browser).arg("--args").args(&flags);
+        let status = open.status().map_err(|e| format!("未能启动跨域浏览器：{e}"))?;
+        if !status.success() {
+            return Err("未能启动跨域浏览器".into());
+        }
+        return Ok(());
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let mut cmd = Command::new(browser);
+        cmd.args(&flags);
+        #[cfg(target_os = "windows")]
+        {
+            cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW，不弹控制台黑框
+        }
+        cmd.spawn().map_err(|e| format!("未能启动跨域浏览器：{e}"))?;
+        Ok(())
+    }
+}
+
+#[tauri::command]
+fn open_in_cross_browser(root: String, rel: String) -> Result<(), String> {
+    let full = existing_full_path(&root, &rel)?;
+    launch_cross_browser(Some(&full))
+}
+
+#[tauri::command]
+fn open_cross_browser_blank() -> Result<(), String> {
+    launch_cross_browser(None)
+}
+
 #[tauri::command]
 fn fs_create_file(root: String, rel: String) -> Result<(), String> {
     let root_path = PathBuf::from(&root).canonicalize().map_err(|e| e.to_string())?;
@@ -2581,6 +2716,9 @@ pub fn run() {
             fs_write_file,
             fs_reveal_entry,
             open_url,
+            open_in_default,
+            open_in_cross_browser,
+            open_cross_browser_blank,
             clipboard_read_text,
             clipboard_write_text,
             open_terminal,
