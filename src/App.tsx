@@ -19,6 +19,7 @@ import { Overview } from '@/components/Overview';
 import { Rail } from '@/components/Rail';
 import { Sidebar } from '@/components/Sidebar';
 import { SearchPanel } from '@/components/SearchPanel';
+import { SettingsModal } from '@/components/SettingsModal';
 import { BranchSidebar, HistorySidebar, RemoteSidebar, TagSidebar } from '@/components/SidePanels';
 import { Splitter } from '@/components/Splitter';
 import { StatusBar } from '@/components/StatusBar';
@@ -423,6 +424,7 @@ export function App() {
       </div>
       <StatusBar />
       <EditableContextMenu />
+      <SettingsModal />
       <InfoModal />
       <CommandPalette />
       <QuickOpen />
