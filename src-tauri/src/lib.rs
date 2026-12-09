@@ -1442,6 +1442,49 @@ fn fs_copy_entry(root: String, from: String, to: String) -> Result<(), String> {
 }
 
 
+fn collect_files(dir: &Path, root: &Path, out: &mut Vec<String>, limit: usize) {
+    if out.len() >= limit {
+        return;
+    }
+    let Ok(entries) = fs::read_dir(dir) else { return; };
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        if name == ".git" || name == "node_modules" || name == "target" || name == "dist" || name == ".DS_Store" {
+            continue;
+        }
+        let path = entry.path();
+        let Ok(file_type) = entry.file_type() else { continue; };
+        if file_type.is_symlink() {
+            continue;
+        }
+        if file_type.is_dir() {
+            collect_files(&path, root, out, limit);
+        } else if file_type.is_file() {
+            if let Ok(rel) = path.strip_prefix(root) {
+                out.push(rel.to_string_lossy().replace('\\', "/"));
+            }
+        }
+        if out.len() >= limit {
+            return;
+        }
+    }
+}
+
+#[derive(Serialize, Clone, Default)]
+#[serde(rename_all = "camelCase")]
+
+fn list_files(root: String, limit: Option<usize>) -> Vec<String> {
+    let root_path = Path::new(&root);
+    if !root_path.is_dir() {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    collect_files(root_path, root_path, &mut out, limit.unwrap_or(3000));
+    out.sort();
+    out
+}
+
+
 fn image_mime(name: &str) -> Option<&'static str> {
     let ext = Path::new(name).extension()?.to_string_lossy().to_lowercase();
     match ext.as_str() {
@@ -2155,7 +2198,8 @@ pub fn run() {
             fs_delete_entry,
             fs_delete_entry_permanent,
             fs_copy_entry,
-            open_terminal
+            open_terminal,
+            list_files
         ])
         .run(tauri::generate_context!())
         .expect("error while running Gits");
