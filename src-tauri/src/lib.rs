@@ -1060,6 +1060,45 @@ fn file_mtime(full: &Path) -> Result<u64, String> {
 }
 
 
+fn safe_new_path(root: &Path, rel: &str) -> Result<PathBuf, String> {
+    if rel.trim().is_empty() {
+        return Err("名称不能为空".into());
+    }
+    let full = safe_join(root, rel)?;
+    if full.exists() {
+        return Err("同名文件或文件夹已存在".into());
+    }
+    let parent = full.parent().ok_or_else(|| "无效路径".to_string())?;
+    let parent = parent.canonicalize().map_err(|e| e.to_string())?;
+    if !parent.starts_with(root) {
+        return Err("拒绝仓库外路径".into());
+    }
+    if !parent.is_dir() {
+        return Err("上级路径不是文件夹".into());
+    }
+    Ok(full)
+}
+
+
+fn safe_existing_entry(root: &Path, rel: &str) -> Result<PathBuf, String> {
+    if rel.trim().is_empty() {
+        return Err("不能操作仓库根目录".into());
+    }
+    let full = safe_join(root, rel)?;
+    let parent = full.parent().ok_or_else(|| "无效路径".to_string())?;
+    let parent = parent.canonicalize().map_err(|e| e.to_string())?;
+    if !parent.starts_with(root) {
+        return Err("拒绝仓库外路径".into());
+    }
+    let entry = parent.join(full.file_name().ok_or_else(|| "无效路径".to_string())?);
+    let meta = fs::symlink_metadata(&entry).map_err(|e| e.to_string())?;
+    if meta.file_type().is_symlink() {
+        return Err("符号链接暂不支持此操作".into());
+    }
+    Ok(entry)
+}
+
+
 fn safe_existing_path(root: &Path, rel: &str) -> Result<PathBuf, String> {
     if rel.trim().is_empty() {
         return Err("不能操作仓库根目录".into());
@@ -1069,6 +1108,88 @@ fn safe_existing_path(root: &Path, rel: &str) -> Result<PathBuf, String> {
         return Err("拒绝仓库外路径".into());
     }
     Ok(full)
+}
+
+#[tauri::command]
+
+fn clipboard_read_text() -> String {
+    #[cfg(target_os = "macos")]
+    {
+        if let Ok(out) = Command::new("pbpaste").output() {
+            return String::from_utf8_lossy(&out.stdout).into_owned();
+        }
+        return String::new();
+    }
+    #[cfg(target_os = "windows")]
+    {
+        if let Ok(out) = Command::new("powershell")
+            .args(["-NoProfile", "-Command", "Get-Clipboard -Raw"])
+            .output()
+        {
+            return String::from_utf8_lossy(&out.stdout).trim_end_matches(['\r', '\n']).to_string();
+        }
+        return String::new();
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        for (cmd, args) in [("wl-paste", vec!["-n"]), ("xclip", vec!["-selection", "clipboard", "-o"])] {
+            if let Ok(out) = Command::new(cmd).args(args).output() {
+                if out.status.success() {
+                    return String::from_utf8_lossy(&out.stdout).into_owned();
+                }
+            }
+        }
+        return String::new();
+    }
+}
+
+#[tauri::command]
+
+fn clipboard_write_text(text: String) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        use std::io::Write;
+        let mut child = Command::new("pbcopy")
+            .stdin(std::process::Stdio::piped())
+            .spawn()
+            .map_err(|e| e.to_string())?;
+        if let Some(stdin) = child.stdin.as_mut() {
+            stdin.write_all(text.as_bytes()).map_err(|e| e.to_string())?;
+        }
+        child.wait().map_err(|e| e.to_string())?;
+        return Ok(());
+    }
+    #[cfg(target_os = "windows")]
+    {
+        use std::io::Write;
+        let mut child = Command::new("powershell")
+            .args(["-NoProfile", "-Command", "$input | Set-Clipboard"])
+            .stdin(std::process::Stdio::piped())
+            .spawn()
+            .map_err(|e| e.to_string())?;
+        if let Some(stdin) = child.stdin.as_mut() {
+            stdin.write_all(text.as_bytes()).map_err(|e| e.to_string())?;
+        }
+        child.wait().map_err(|e| e.to_string())?;
+        return Ok(());
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        use std::io::Write;
+        for (cmd, args) in [("wl-copy", vec![]), ("xclip", vec!["-selection", "clipboard"])] {
+            if let Ok(mut child) = Command::new(cmd).args(args).stdin(std::process::Stdio::piped()).spawn() {
+                if let Some(stdin) = child.stdin.as_mut() {
+                    if stdin.write_all(text.as_bytes()).is_err() {
+                        continue;
+                    }
+                }
+                if child.wait().map(|s| s.success()).unwrap_or(false) {
+                    return Ok(());
+                }
+            }
+        }
+        return Err("没有可用的剪贴板工具".into());
+    }
 }
 
 #[tauri::command]
@@ -1119,6 +1240,104 @@ fn fs_reveal_entry(root: String, rel: String) -> Result<(), String> {
 }
 
 #[tauri::command]
+
+fn fs_create_file(root: String, rel: String) -> Result<(), String> {
+    let root_path = PathBuf::from(&root).canonicalize().map_err(|e| e.to_string())?;
+    let full = safe_new_path(&root_path, &rel)?;
+    OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(full)
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+
+fn fs_create_dir(root: String, rel: String) -> Result<(), String> {
+    let root_path = PathBuf::from(&root).canonicalize().map_err(|e| e.to_string())?;
+    let full = safe_new_path(&root_path, &rel)?;
+    fs::create_dir(full).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+
+fn fs_rename_entry(root: String, from: String, to: String) -> Result<(), String> {
+    let root_path = PathBuf::from(&root).canonicalize().map_err(|e| e.to_string())?;
+    let source = safe_existing_entry(&root_path, &from)?;
+    if safe_join(&root_path, &to)? == source {
+        return Ok(());
+    }
+    let target = safe_new_path(&root_path, &to)?;
+    if target.starts_with(&source) {
+        return Err("不能把文件夹移动到自身内部".into());
+    }
+    fs::rename(source, target).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+
+fn fs_delete_entry(root: String, rel: String) -> Result<(), String> {
+    let root_path = PathBuf::from(&root).canonicalize().map_err(|e| e.to_string())?;
+    let full = safe_existing_entry(&root_path, &rel)?;
+    trash::delete(full).map_err(|e| e.to_string())
+}
+
+
+// ===== 工作区文件监听 =====
+// 外部（Finder、编辑器、终端、脚本）对项目目录的增删改，通过 notify 递归监听转发给前端，
+// 前端收到后自动重载文件树与 Git 状态，不需要用户手动刷新。
+
+#[derive(Default)]
+
+fn fs_delete_entry_permanent(root: String, rel: String) -> Result<(), String> {
+    let root_path = PathBuf::from(&root).canonicalize().map_err(|e| e.to_string())?;
+    let full = safe_existing_entry(&root_path, &rel)?;
+    if full.is_dir() {
+        fs::remove_dir_all(full).map_err(|e| e.to_string())
+    } else {
+        fs::remove_file(full).map_err(|e| e.to_string())
+    }
+}
+
+
+fn copy_recursive(source: &Path, target: &Path) -> Result<(), String> {
+    let meta = fs::symlink_metadata(source).map_err(|e| e.to_string())?;
+    if meta.file_type().is_symlink() {
+        return Err("暂不复制符号链接".into());
+    }
+    if meta.is_dir() {
+        fs::create_dir(target).map_err(|e| e.to_string())?;
+        for entry in fs::read_dir(source).map_err(|e| e.to_string())? {
+            let entry = entry.map_err(|e| e.to_string())?;
+            copy_recursive(&entry.path(), &target.join(entry.file_name()))?;
+        }
+        Ok(())
+    } else {
+        fs::copy(source, target).map(|_| ()).map_err(|e| e.to_string())
+    }
+}
+
+#[tauri::command]
+
+fn fs_copy_entry(root: String, from: String, to: String) -> Result<(), String> {
+    let root_path = PathBuf::from(&root).canonicalize().map_err(|e| e.to_string())?;
+    let source = safe_existing_entry(&root_path, &from)?;
+    let target = safe_new_path(&root_path, &to)?;
+    if target.starts_with(&source) {
+        return Err("不能把文件夹复制到自身内部".into());
+    }
+    if let Err(error) = copy_recursive(&source, &target) {
+        if target.is_dir() {
+            let _ = fs::remove_dir_all(&target);
+        } else if target.exists() {
+            let _ = fs::remove_file(&target);
+        }
+        return Err(error);
+    }
+    Ok(())
+}
+
 
 fn image_mime(name: &str) -> Option<&'static str> {
     let ext = Path::new(name).extension()?.to_string_lossy().to_lowercase();
@@ -1824,7 +2043,15 @@ pub fn run() {
             git_stash_save,
             git_stash_apply,
             git_stash_pop,
-            git_stash_drop
+            git_stash_drop,
+            clipboard_read_text,
+            clipboard_write_text,
+            fs_create_file,
+            fs_create_dir,
+            fs_rename_entry,
+            fs_delete_entry,
+            fs_delete_entry_permanent,
+            fs_copy_entry
         ])
         .run(tauri::generate_context!())
         .expect("error while running Gits");
