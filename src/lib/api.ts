@@ -491,6 +491,12 @@ export async function pathKind(path: string): Promise<PathKindResult> {
   return invoke<PathKindResult>('path_kind', { path });
 }
 
+/** 冷启动时由系统（拖到 Dock 图标 / 打开方式）传入的本地路径 */
+export async function getOpenedPaths(): Promise<string[]> {
+  if (!isTauri()) return [];
+  return invoke<string[]>('opened_paths');
+}
+
 export async function openFileDialog(): Promise<string | null> {
   if (!isTauri()) return `${DEMO_ROOT}/README.md`;
   const selected = await openDialog({

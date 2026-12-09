@@ -28,7 +28,8 @@ import { SyncBanner } from '@/components/SyncBanner';
 import { HistoryView } from '@/components/HistoryView';
 import { RemoteView, TagView } from '@/components/StaticViews';import { TitleBar } from '@/components/TitleBar';
 import { Welcome } from '@/components/Welcome';
-import { getWindowContext, isTauri, openDetachedWindow, pathKind } from '@/lib/api';
+import { getWindowContext, isTauri, openDetachedWindow, pathKind, getOpenedPaths } from '@/lib/api';
+import { listen } from '@tauri-apps/api/event';
 import { startWorkspaceWatch } from '@/lib/fs-watch';
 import { applyTheme } from '@/lib/theme';
 import { useEditorStore } from '@/stores/editor';
@@ -188,29 +189,31 @@ export function App() {
     })();
   }, [bootstrap, setView, openSettings, windowKind]);
 
-  // 拖拽打开：仅主窗口响应。含文件夹 → 替换工作区；纯文件 → 开单文件窗口。
+  // 分流打开：含文件夹 → 替换工作区；纯文件 → 开单文件窗口。
+  const openDroppedPaths = async (paths: string[]) => {
+    if (!paths.length) return;
+    let dir: string | null = null;
+    let firstFile: string | null = null;
+    for (const p of paths) {
+      const kind = await pathKind(p);
+      if (!kind.exists) continue;
+      if (kind.isDir) { dir = p; break; }
+      if (!firstFile) firstFile = p;
+    }
+    if (dir) {
+      await useRepoStore.getState().openWorkspace(dir);
+    } else if (firstFile) {
+      const norm = firstFile.replace(/\\/g, '/');
+      const idx = norm.lastIndexOf('/');
+      const parent = idx >= 0 ? norm.slice(0, idx) : '.';
+      const name = idx >= 0 ? norm.slice(idx + 1) : norm;
+      await openDetachedWindow('file', parent, name);
+    }
+  };
+
+  // 窗口内拖拽：仅主窗口响应。
   useEffect(() => {
     if (windowKind || !isTauri()) return;
-    const handleDrop = async (paths: string[]) => {
-      if (!paths.length) return;
-      let dir: string | null = null;
-      let firstFile: string | null = null;
-      for (const p of paths) {
-        const kind = await pathKind(p);
-        if (!kind.exists) continue;
-        if (kind.isDir) { dir = p; break; }
-        if (!firstFile) firstFile = p;
-      }
-      if (dir) {
-        await useRepoStore.getState().openWorkspace(dir);
-      } else if (firstFile) {
-        const norm = firstFile.replace(/\\/g, '/');
-        const idx = norm.lastIndexOf('/');
-        const parent = idx >= 0 ? norm.slice(0, idx) : '.';
-        const name = idx >= 0 ? norm.slice(idx + 1) : norm;
-        await openDetachedWindow('file', parent, name);
-      }
-    };
     let unlisten: (() => void) | undefined;
     void getCurrentWebview()
       .onDragDropEvent((event) => {
@@ -219,11 +222,24 @@ export function App() {
         else if (type === 'leave') setDragging(false);
         else {
           setDragging(false);
-          void handleDrop(event.payload.paths ?? []);
+          void openDroppedPaths(event.payload.paths ?? []);
         }
       })
       .then((fn) => { unlisten = fn; });
     return () => { unlisten?.(); };
+  }, [windowKind]);
+
+  // 拖到 Dock 图标 / 系统打开：冷启动先读缓存路径，运行时再监听 opened 事件。
+  useEffect(() => {
+    if (windowKind || !isTauri()) return;
+    void getOpenedPaths().then((paths) => {
+      if (paths.length) void openDroppedPaths(paths);
+    });
+    let unlisten: (() => void) | undefined;
+    void listen<string[]>('opened', (event) => {
+      void openDroppedPaths(event.payload);
+    }).then((fn) => { unlisten = fn; });
+    return () => { if (unlisten) void unlisten(); };
   }, [windowKind]);
 
   // 监听工作区目录：外部复制/删除/修改文件后自动刷新，不用手动点刷新

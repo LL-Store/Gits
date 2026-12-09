@@ -2439,6 +2439,21 @@ struct WindowRegistry {
     contexts: Mutex<HashMap<String, WindowContext>>,
 }
 
+/// 冷启动时由系统（拖到 Dock 图标 / 打开方式）传入的本地路径，供前端加载后读取。
+#[derive(Default)]
+struct OpenedPaths(Mutex<Vec<String>>);
+
+fn opened_url_to_path(url: &tauri::Url) -> Option<String> {
+    url.to_file_path()
+        .ok()
+        .map(|path| path.to_string_lossy().into_owned())
+}
+
+#[tauri::command]
+fn opened_paths(app: tauri::AppHandle) -> Vec<String> {
+    app.state::<OpenedPaths>().0.lock().unwrap().clone()
+}
+
 #[tauri::command]
 fn open_detached_window(
     app: tauri::AppHandle,
@@ -2504,9 +2519,10 @@ fn window_context(window: tauri::Window, registry: State<WindowRegistry>) -> Opt
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         .manage(WindowRegistry::default())
         .manage(FsWatchState::default())
+        .manage(OpenedPaths::default())
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             #[cfg(target_os = "macos")]
@@ -2591,10 +2607,25 @@ pub fn run() {
             git_log,
             git_commit_detail,
             load_session,
-            save_session
+            save_session,
+            opened_paths
         ])
-        .run(tauri::generate_context!())
+        .build(tauri::generate_context!())
         .expect("error while running Gits");
+
+    app.run(|handle, event| {
+        #[cfg(target_os = "macos")]
+        {
+            if let tauri::RunEvent::Opened { urls } = event {
+                use tauri::Emitter;
+                let paths: Vec<String> = urls.iter().filter_map(opened_url_to_path).collect();
+                if !paths.is_empty() {
+                    handle.state::<OpenedPaths>().0.lock().unwrap().extend(paths.clone());
+                    let _ = handle.emit("opened", paths);
+                }
+            }
+        }
+    });
 }
 
 #[cfg(test)]
