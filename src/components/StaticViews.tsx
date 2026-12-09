@@ -1,0 +1,149 @@
+import { useEffect, useState } from 'react';
+import { ConfirmDialog, type ConfirmState } from '@/components/ConfirmDialog';
+import { Icon } from '@/components/Icon';
+import { gitCheckoutTag, gitDeleteTag, gitTags, isTauri } from '@/lib/api';
+import { useRepoStore } from '@/stores/repo';
+import { useUiStore } from '@/stores/ui';
+import type { TagEntry } from '@/types';
+
+export function TagView() {
+  const workspace = useRepoStore((state) => state.workspace);
+  const refresh = useRepoStore((state) => state.refresh);
+  const showToast = useUiStore((state) => state.showToast);
+  const bumpTags = useUiStore((state) => state.bumpTags);
+  const pushCommand = useUiStore((state) => state.pushCommand);
+  const [tags, setTags] = useState<TagEntry[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [confirm, setConfirm] = useState<ConfirmState | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const load = async () => {
+    if (!workspace) {
+      setTags([]);
+      return;
+    }
+    setLoading(true);
+    try {
+      setTags(await gitTags(workspace.root));
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      showToast(`读取标签失败：${message}`, 'fail');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    void load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [workspace?.root]);
+
+  const checkout = (tag: TagEntry) => {
+    if (!workspace) return;
+    setConfirm({
+      title: `检出标签 ${tag.name}？`,
+      message: '检出标签会进入分离 HEAD，适合查看历史版本；要继续开发，请从标签新建分支。',
+      confirmLabel: '检出标签',
+      onConfirm: async () => {
+        setBusy(true);
+        try {
+          const result = await gitCheckoutTag(workspace.root, tag.name);
+          pushCommand({
+            command: `git switch --detach ${tag.name}`,
+            note: result.ok ? `检出标签 ${tag.name}（分离 HEAD）` : `检出标签失败：${tag.name}`,
+            status: result.ok ? 'ok' : 'fail',
+            detail: result.ok ? undefined : result.stderr,
+          });
+          if (!result.ok) {
+            showToast(`检出失败：${result.stderr || result.stdout || '未知错误'}`, 'fail');
+            return;
+          }
+          setConfirm(null);
+          await refresh();
+          showToast(`已检出标签 ${tag.name}，当前处于分离 HEAD`, 'ok');
+        } finally {
+          setBusy(false);
+        }
+      },
+    });
+  };
+
+  const remove = (tag: TagEntry) => {
+    if (!workspace) return;
+    setConfirm({
+      title: `删除标签 ${tag.name}？`,
+      message: '只会删除本地标签，不会影响已推送的远程标签。此操作不可撤销。',
+      confirmLabel: '删除标签',
+      danger: true,
+      onConfirm: async () => {
+        setBusy(true);
+        try {
+          const result = await gitDeleteTag(workspace.root, tag.name);
+          pushCommand({
+            command: `git tag -d ${tag.name}`,
+            note: result.ok ? `删除本地标签 ${tag.name}` : `删除标签失败：${tag.name}`,
+            status: result.ok ? 'ok' : 'fail',
+            detail: result.ok ? undefined : result.stderr,
+          });
+          if (!result.ok) {
+            showToast(`删除失败：${result.stderr || result.stdout || '未知错误'}`, 'fail');
+            return;
+          }
+          setConfirm(null);
+          bumpTags();
+          await load();
+          await refresh();
+          showToast(`已删除标签 ${tag.name}`, 'ok');
+        } finally {
+          setBusy(false);
+        }
+      },
+    });
+  };
+
+  return (
+    <div className="pane tag-pane">
+      <div className="pane-head">
+        <span className="pane-kicker">标签</span>
+        <span className="pane-title">标签列表</span>
+        <span className="badge-muted">{tags.length} 个</span>
+        <span className="grow" />
+        <button className="btn btn-sm" onClick={() => void load()} disabled={loading}>
+          <Icon name="refresh" size={13} />刷新
+        </button>
+      </div>
+      <div className="tag-body">
+        {tags.map((tag) => (
+          <div className="tag-row" key={tag.name}>
+            <span className="tag-row-ico"><Icon name="tag" size={16} /></span>
+            <div className="tag-row-main">
+              <b>{tag.name}</b>
+              <span>{tag.subject || '（无提交说明）'}</span>
+            </div>
+            <span className="tag-sha" title={tag.sha}>{tag.sha.slice(0, 7)}</span>
+            <span className="tag-date">{tag.date}</span>
+            <button className="icon-btn" title="检出标签（分离 HEAD）" onClick={() => checkout(tag)}>
+              <Icon name="branch" size={14} />
+            </button>
+            <button className="icon-btn" title="删除标签" onClick={() => remove(tag)}>
+              <Icon name="trash" size={14} />
+            </button>
+          </div>
+        ))}
+        {!tags.length && !loading && (
+          <div className="empty-main">
+            <Icon name="tag" size={30} />
+            <b>{workspace ? '还没有标签' : '先打开一个仓库'}</b>
+            <p>在版本图的提交节点上右键“打标签”，即可创建指向该提交的标签。</p>
+          </div>
+        )}
+        {loading && <div className="empty-main"><Icon name="refresh" size={26} /><p>正在读取标签…</p></div>}
+        <div className="note">
+          <Icon name="info" size={14} />
+          可检出标签查看历史版本；检出后会进入分离 HEAD。删除标签不会改动远程。
+        </div>
+      </div>
+      {confirm && <ConfirmDialog state={confirm} busy={busy} onCancel={() => setConfirm(null)} />}
+    </div>
+  );
+}

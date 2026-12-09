@@ -253,6 +253,46 @@ fn make_entry(
 
 #[tauri::command]
 
+struct TagEntry {
+    name: String,
+    sha: String,
+    subject: String,
+    date: String,
+}
+
+#[tauri::command]
+
+fn git_tags(root: String) -> Vec<TagEntry> {
+    let out = git_in(
+        &PathBuf::from(root),
+        &[
+            "for-each-ref",
+            "--format=%(refname:short)%00%(objectname)%00%(subject)%00%(creatordate:short)",
+            "refs/tags",
+        ],
+    );
+    if !out.ok {
+        return Vec::new();
+    }
+    out.stdout
+        .lines()
+        .filter_map(|line| {
+            let fields: Vec<&str> = line.split('\0').collect();
+            if fields.len() < 4 {
+                return None;
+            }
+            Some(TagEntry {
+                name: fields[0].to_string(),
+                sha: fields[1].to_string(),
+                subject: fields[2].to_string(),
+                date: fields[3].to_string(),
+            })
+        })
+        .collect()
+}
+
+#[tauri::command]
+
 struct ConflictSides {
     ours: String,
     base: String,
@@ -413,6 +453,16 @@ fn git_operation_abort(root: String) -> CommandResult {
 
 #[tauri::command]
 
+fn git_checkout_tag(root: String, name: String) -> CommandResult {
+    let path = Path::new(&root);
+    if !path.is_dir() {
+        return CommandResult { ok: false, code: -1, stdout: String::new(), stderr: "仓库目录不存在".into() };
+    }
+    git_in(path, &["-c", "advice.detachedHead=false", "switch", "--detach", name.as_str()])
+}
+
+#[tauri::command]
+
 fn git_rebase(root: String, upstream: String) -> CommandResult {
     let path = Path::new(&root);
     if !path.is_dir() {
@@ -422,6 +472,26 @@ fn git_rebase(root: String, upstream: String) -> CommandResult {
         return CommandResult { ok: false, code: -1, stdout: String::new(), stderr: "变基目标不能为空".into() };
     }
     git_in(path, &["-c", "core.editor=true", "rebase", upstream.as_str()])
+}
+
+#[tauri::command]
+
+fn git_tag_create(root: String, name: String, sha: String) -> CommandResult {
+    let path = Path::new(&root);
+    if !path.is_dir() {
+        return CommandResult { ok: false, code: -1, stdout: String::new(), stderr: "仓库目录不存在".into() };
+    }
+    git_in(path, &["tag", name.as_str(), sha.as_str()])
+}
+
+#[tauri::command]
+
+fn git_tag_delete(root: String, name: String) -> CommandResult {
+    let path = Path::new(&root);
+    if !path.is_dir() {
+        return CommandResult { ok: false, code: -1, stdout: String::new(), stderr: "仓库目录不存在".into() };
+    }
+    git_in(path, &["tag", "-d", name.as_str()])
 }
 
 #[tauri::command]
@@ -1487,7 +1557,11 @@ pub fn run() {
             git_conflict_sides,
             git_resolve_conflict,
             git_operation_continue,
-            git_operation_abort
+            git_operation_abort,
+            git_tags,
+            git_checkout_tag,
+            git_tag_create,
+            git_tag_delete
         ])
         .run(tauri::generate_context!())
         .expect("error while running Gits");
