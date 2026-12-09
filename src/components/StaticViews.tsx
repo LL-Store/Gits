@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ConfirmDialog, type ConfirmState } from '@/components/ConfirmDialog';
 import { Icon } from '@/components/Icon';
+import { MANUAL_GROUPS } from '@/lib/manual';
 import { gitCheckoutTag, gitDeleteTag, gitTags, isTauri } from '@/lib/api';
 import { useRepoStore } from '@/stores/repo';
 import { useSyncStore } from '@/stores/sync';
@@ -263,6 +264,56 @@ export function RemoteView() {
           <Icon name="info" size={14} />
           拉取默认只在能快进时直接执行；本地已有提交会先询问变基或合并。冲突会保留现场，处理完再继续。
         </div>
+      </div>
+    </div>
+  );
+}
+
+export function ManualView() {
+  const showToast = useUiStore((state) => state.showToast);
+
+  return (
+    <div className="settings-view">
+      <div className="settings-body manual-body">
+        <h1>命令手册</h1>
+        <p className="settings-lead">
+          覆盖日常查看、暂存提交、分支合并、远程同步、撤销恢复、标签、补丁、历史重写与仓库诊断。
+          每条命令都可直接点击复制；标记“高风险”的命令执行前请先确认目标。
+        </p>
+        {MANUAL_GROUPS.map((group) => {
+          const count = group.sections.reduce((sum, section) => sum + section.rows.length, 0);
+          return (
+            <section id={group.id} className="settings-section manual-section" key={group.id}>
+              <div className="manual-group-head">
+                <h2>{group.title}</h2>
+                <span className="manual-count">{count} 条</span>
+              </div>
+              <p className="sub">{group.summary}</p>
+              {group.sections.map((section) => (
+                <div id={section.id} className="manual-subsection" key={section.id}>
+                  <h3>{section.title}</h3>
+                  {section.rows.map((row) => (
+                    <button
+                      className="manual-row"
+                      key={row.command}
+                      onClick={() => {
+                        void navigator.clipboard?.writeText(row.command);
+                        showToast('已复制命令', 'ok');
+                      }}
+                    >
+                      <code>{row.command}</code>
+                      <span>
+                        {row.note}
+                        {row.danger && <b className="manual-danger">高风险</b>}
+                      </span>
+                      <Icon name="copy" size={13} />
+                    </button>
+                  ))}
+                </div>
+              ))}
+            </section>
+          );
+        })}
       </div>
     </div>
   );
