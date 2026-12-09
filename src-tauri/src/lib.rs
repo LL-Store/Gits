@@ -359,6 +359,17 @@ fn git_pull(
 #[derive(Serialize, Default, Clone)]
 #[serde(rename_all = "camelCase")]
 
+struct StashEntry {
+    index: usize,
+    selector: String,
+    message: String,
+    branch: String,
+    date: String,
+}
+
+#[derive(Serialize, Default, Clone)]
+#[serde(rename_all = "camelCase")]
+
 struct ConflictSides {
     ours: String,
     base: String,
@@ -389,6 +400,85 @@ fn truncate_text(value: &str) -> (String, bool) {
         cut -= 1;
     }
     (value[..cut].to_string(), true)
+}
+
+#[tauri::command]
+
+fn git_stash_list(root: String) -> Vec<StashEntry> {
+    let path = Path::new(&root);
+    if !path.is_dir() {
+        return Vec::new();
+    }
+    let out = git_in(path, &["stash", "list", "--format=%gd%x09%gs%x09%ci"]);
+    if !out.ok {
+        return Vec::new();
+    }
+    out.stdout
+        .lines()
+        .filter_map(|line| {
+            let mut fields = line.split('\t');
+            let selector = fields.next()?.trim().to_string();
+            let message = fields.next().unwrap_or("").trim().to_string();
+            let date = fields.next().unwrap_or("").trim().to_string();
+            let index = selector
+                .trim_start_matches("stash@{")
+                .trim_end_matches('}')
+                .parse::<usize>()
+                .ok()?;
+            let branch = message
+                .strip_prefix("WIP on ")
+                .or_else(|| message.strip_prefix("On "))
+                .and_then(|rest| rest.split(':').next())
+                .unwrap_or("")
+                .to_string();
+            Some(StashEntry { index, selector, message, branch, date })
+        })
+        .collect()
+}
+
+#[tauri::command]
+
+fn git_stash_save(root: String, message: String) -> CommandResult {
+    let path = Path::new(&root);
+    if !path.is_dir() {
+        return CommandResult { ok: false, code: -1, stdout: String::new(), stderr: "仓库目录不存在".into() };
+    }
+    let message = message.trim();
+    let message = if message.is_empty() { "WIP" } else { message };
+    git_in(path, &["stash", "push", "--include-untracked", "-m", message])
+}
+
+#[tauri::command]
+
+fn git_stash_apply(root: String, index: usize) -> CommandResult {
+    let path = Path::new(&root);
+    if !path.is_dir() {
+        return CommandResult { ok: false, code: -1, stdout: String::new(), stderr: "仓库目录不存在".into() };
+    }
+    let selector = format!("stash@{{{}}}", index);
+    git_in(path, &["stash", "apply", selector.as_str()])
+}
+
+#[tauri::command]
+
+fn git_stash_pop(root: String, index: usize) -> CommandResult {
+    let path = Path::new(&root);
+    if !path.is_dir() {
+        return CommandResult { ok: false, code: -1, stdout: String::new(), stderr: "仓库目录不存在".into() };
+    }
+    let selector = format!("stash@{{{}}}", index);
+    git_in(path, &["stash", "pop", selector.as_str()])
+}
+
+#[tauri::command]
+
+fn git_stash_drop(root: String, index: usize) -> CommandResult {
+    let path = Path::new(&root);
+    if !path.is_dir() {
+        return CommandResult { ok: false, code: -1, stdout: String::new(), stderr: "仓库目录不存在".into() };
+    }
+    let selector = format!("stash@{{{}}}", index);
+    git_in(path, &["stash", "drop", selector.as_str()])
 }
 
 #[tauri::command]
@@ -1729,7 +1819,12 @@ pub fn run() {
             git_fetch,
             git_pull,
             git_push,
-            git_push_force_with_lease
+            git_push_force_with_lease,
+            git_stash_list,
+            git_stash_save,
+            git_stash_apply,
+            git_stash_pop,
+            git_stash_drop
         ])
         .run(tauri::generate_context!())
         .expect("error while running Gits");
