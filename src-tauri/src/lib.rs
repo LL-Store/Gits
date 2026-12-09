@@ -12,14 +12,12 @@ use tauri::{Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder};
 
 #[derive(Serialize, Default, Clone)]
 #[serde(rename_all = "camelCase")]
-
 struct CommandResult {
     ok: bool,
     code: i32,
     stdout: String,
     stderr: String,
 }
-
 
 fn run_command(program: &str, args: &[String]) -> CommandResult {
     match Command::new(program)
@@ -41,7 +39,6 @@ fn run_command(program: &str, args: &[String]) -> CommandResult {
     }
 }
 
-
 fn git_in<S: AsRef<str>>(root: &Path, args: &[S]) -> CommandResult {
     let mut full = vec![
         "-C".to_string(),
@@ -54,14 +51,12 @@ fn git_in<S: AsRef<str>>(root: &Path, args: &[S]) -> CommandResult {
 }
 
 #[tauri::command]
-
 fn git_version() -> CommandResult {
     run_command("git", &["--version".to_string()])
 }
 
 #[derive(Serialize, Default, Clone)]
 #[serde(rename_all = "camelCase")]
-
 struct ChangeEntry {
     path: String,
     orig_path: Option<String>,
@@ -76,7 +71,6 @@ struct ChangeEntry {
 
 #[derive(Serialize, Default, Clone)]
 #[serde(rename_all = "camelCase")]
-
 struct GitStatus {
     is_repo: bool,
     root: Option<String>,
@@ -91,7 +85,6 @@ struct GitStatus {
 
 #[derive(Serialize, Default, Clone)]
 #[serde(rename_all = "camelCase")]
-
 struct SyncState {
     has_upstream: bool,
     upstream: String,
@@ -101,7 +94,6 @@ struct SyncState {
     operation: String,
     conflicts: Vec<String>,
 }
-
 
 fn git_dir_of(root: &Path) -> Option<PathBuf> {
     let out = git_in(root, &["rev-parse", "--git-dir"]);
@@ -115,7 +107,6 @@ fn git_dir_of(root: &Path) -> Option<PathBuf> {
     let path = PathBuf::from(raw);
     Some(if path.is_absolute() { path } else { root.join(path) })
 }
-
 
 fn git_operation(root: &Path) -> String {
     let Some(git_dir) = git_dir_of(root) else {
@@ -136,7 +127,6 @@ fn git_operation(root: &Path) -> String {
     "none".into()
 }
 
-
 fn git_conflict_paths(root: &Path) -> Vec<String> {
     let out = git_in(root, &["diff", "--name-only", "--diff-filter=U"]);
     if !out.ok {
@@ -151,7 +141,6 @@ fn git_conflict_paths(root: &Path) -> Vec<String> {
 }
 
 #[tauri::command]
-
 fn git_sync_state(root: String) -> SyncState {
     let path = Path::new(&root);
     if !path.is_dir() {
@@ -194,7 +183,6 @@ fn git_sync_state(root: String) -> SyncState {
     state
 }
 
-
 fn status_letter(x: char, y: char) -> String {
     if x == 'R' || y == 'R' {
         return "R".into();
@@ -207,7 +195,6 @@ fn status_letter(x: char, y: char) -> String {
     }
     "M".into()
 }
-
 
 fn make_entry(
     path: String,
@@ -252,7 +239,6 @@ fn make_entry(
 }
 
 #[tauri::command]
-
 fn git_fetch(root: String) -> CommandResult {
     let path = Path::new(&root);
     if !path.is_dir() {
@@ -263,7 +249,6 @@ fn git_fetch(root: String) -> CommandResult {
 
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
-
 struct TagEntry {
     name: String,
     sha: String,
@@ -272,7 +257,6 @@ struct TagEntry {
 }
 
 #[tauri::command]
-
 fn git_tags(root: String) -> Vec<TagEntry> {
     let out = git_in(
         &PathBuf::from(root),
@@ -303,7 +287,6 @@ fn git_tags(root: String) -> Vec<TagEntry> {
 }
 
 #[tauri::command]
-
 fn git_pull(
     root: String,
     strategy: Option<String>,
@@ -358,7 +341,6 @@ fn git_pull(
 
 #[derive(Serialize, Default, Clone)]
 #[serde(rename_all = "camelCase")]
-
 struct StashEntry {
     index: usize,
     selector: String,
@@ -369,7 +351,6 @@ struct StashEntry {
 
 #[derive(Serialize, Default, Clone)]
 #[serde(rename_all = "camelCase")]
-
 struct ConflictSides {
     ours: String,
     base: String,
@@ -380,7 +361,6 @@ struct ConflictSides {
     error: Option<String>,
 }
 
-
 fn invalid_repo_path(path: &str) -> bool {
     path.is_empty()
         || path.starts_with('/')
@@ -388,7 +368,6 @@ fn invalid_repo_path(path: &str) -> bool {
         || path == ".git"
         || path.split('/').any(|part| part == "..")
 }
-
 
 fn truncate_text(value: &str) -> (String, bool) {
     const LIMIT: usize = 300_000;
@@ -403,7 +382,6 @@ fn truncate_text(value: &str) -> (String, bool) {
 }
 
 #[tauri::command]
-
 fn git_stash_list(root: String) -> Vec<StashEntry> {
     let path = Path::new(&root);
     if !path.is_dir() {
@@ -437,7 +415,6 @@ fn git_stash_list(root: String) -> Vec<StashEntry> {
 }
 
 #[tauri::command]
-
 fn git_stash_save(root: String, message: String) -> CommandResult {
     let path = Path::new(&root);
     if !path.is_dir() {
@@ -449,7 +426,6 @@ fn git_stash_save(root: String, message: String) -> CommandResult {
 }
 
 #[tauri::command]
-
 fn git_stash_apply(root: String, index: usize) -> CommandResult {
     let path = Path::new(&root);
     if !path.is_dir() {
@@ -460,7 +436,6 @@ fn git_stash_apply(root: String, index: usize) -> CommandResult {
 }
 
 #[tauri::command]
-
 fn git_stash_pop(root: String, index: usize) -> CommandResult {
     let path = Path::new(&root);
     if !path.is_dir() {
@@ -471,7 +446,6 @@ fn git_stash_pop(root: String, index: usize) -> CommandResult {
 }
 
 #[tauri::command]
-
 fn git_stash_drop(root: String, index: usize) -> CommandResult {
     let path = Path::new(&root);
     if !path.is_dir() {
@@ -482,7 +456,6 @@ fn git_stash_drop(root: String, index: usize) -> CommandResult {
 }
 
 #[tauri::command]
-
 fn git_conflict_sides(root: String, path: String) -> ConflictSides {
     let root_path = PathBuf::from(&root);
     let path = path.trim();
@@ -529,7 +502,6 @@ fn git_conflict_sides(root: String, path: String) -> ConflictSides {
 }
 
 #[tauri::command]
-
 fn git_resolve_conflict(root: String, path: String, side: String) -> CommandResult {
     let root_path = PathBuf::from(&root);
     let path = path.trim();
@@ -559,7 +531,6 @@ fn git_resolve_conflict(root: String, path: String, side: String) -> CommandResu
 }
 
 #[tauri::command]
-
 fn git_operation_continue(root: String) -> CommandResult {
     let root_path = PathBuf::from(&root);
     let state = git_sync_state(root.clone());
@@ -586,7 +557,6 @@ fn git_operation_continue(root: String) -> CommandResult {
 }
 
 #[tauri::command]
-
 fn git_operation_abort(root: String) -> CommandResult {
     let root_path = PathBuf::from(&root);
     let state = git_sync_state(root.clone());
@@ -608,7 +578,6 @@ fn git_operation_abort(root: String) -> CommandResult {
 }
 
 #[tauri::command]
-
 fn open_terminal(root: String) -> CommandResult {
     let path = PathBuf::from(&root);
     if !path.is_dir() {
@@ -711,7 +680,6 @@ fn open_terminal(root: String) -> CommandResult {
 }
 
 #[tauri::command]
-
 fn git_push(root: String) -> CommandResult {
     let path = Path::new(&root);
     if !path.is_dir() {
@@ -750,7 +718,6 @@ fn git_push(root: String) -> CommandResult {
 }
 
 #[tauri::command]
-
 fn git_push_force_with_lease(root: String) -> CommandResult {
     let path = Path::new(&root);
     if !path.is_dir() {
@@ -769,7 +736,6 @@ fn git_push_force_with_lease(root: String) -> CommandResult {
 }
 
 #[tauri::command]
-
 fn git_checkout_tag(root: String, name: String) -> CommandResult {
     let path = Path::new(&root);
     if !path.is_dir() {
@@ -779,7 +745,6 @@ fn git_checkout_tag(root: String, name: String) -> CommandResult {
 }
 
 #[tauri::command]
-
 fn git_rebase(root: String, upstream: String) -> CommandResult {
     let path = Path::new(&root);
     if !path.is_dir() {
@@ -792,7 +757,6 @@ fn git_rebase(root: String, upstream: String) -> CommandResult {
 }
 
 #[tauri::command]
-
 fn git_tag_create(root: String, name: String, sha: String) -> CommandResult {
     let path = Path::new(&root);
     if !path.is_dir() {
@@ -802,7 +766,6 @@ fn git_tag_create(root: String, name: String, sha: String) -> CommandResult {
 }
 
 #[tauri::command]
-
 fn git_tag_delete(root: String, name: String) -> CommandResult {
     let path = Path::new(&root);
     if !path.is_dir() {
@@ -812,7 +775,6 @@ fn git_tag_delete(root: String, name: String) -> CommandResult {
 }
 
 #[tauri::command]
-
 fn git_stage(root: String, paths: Vec<String>) -> CommandResult {
     let path = Path::new(&root);
     if !path.is_dir() {
@@ -828,7 +790,6 @@ fn git_stage(root: String, paths: Vec<String>) -> CommandResult {
 }
 
 #[tauri::command]
-
 fn git_unstage(root: String, paths: Vec<String>) -> CommandResult {
     let path = Path::new(&root);
     if !path.is_dir() {
@@ -849,7 +810,6 @@ fn git_unstage(root: String, paths: Vec<String>) -> CommandResult {
 }
 
 #[tauri::command]
-
 fn git_discard(root: String, paths: Vec<String>) -> CommandResult {
     let path = Path::new(&root);
     if !path.is_dir() {
@@ -865,7 +825,6 @@ fn git_discard(root: String, paths: Vec<String>) -> CommandResult {
 }
 
 #[tauri::command]
-
 fn git_commit(root: String, message: String) -> CommandResult {
     let path = Path::new(&root);
     if !path.is_dir() {
@@ -888,7 +847,6 @@ fn git_commit(root: String, message: String) -> CommandResult {
 }
 
 #[tauri::command]
-
 fn git_status(path: String) -> GitStatus {
     let work_dir = PathBuf::from(&path);
     let top = git_in(&work_dir, &["rev-parse", "--show-toplevel"]);
@@ -1060,14 +1018,12 @@ fn git_status(path: String) -> GitStatus {
 
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
-
 struct DirEntryData {
     name: String,
     path: String,
     is_dir: bool,
     is_symlink: bool,
 }
-
 
 fn safe_join(root: &Path, rel: &str) -> Result<PathBuf, String> {
     if rel.is_empty() {
@@ -1086,7 +1042,6 @@ fn safe_join(root: &Path, rel: &str) -> Result<PathBuf, String> {
 }
 
 #[tauri::command]
-
 fn list_dir(root: String, rel: String) -> Result<Vec<DirEntryData>, String> {
     let root_path = PathBuf::from(&root).canonicalize().map_err(|e| e.to_string())?;
     let full = safe_join(&root_path, &rel)?;
@@ -1129,7 +1084,6 @@ fn list_dir(root: String, rel: String) -> Result<Vec<DirEntryData>, String> {
 
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
-
 struct FileContent {
     path: String,
     name: String,
@@ -1144,12 +1098,10 @@ struct FileContent {
 
 #[derive(Serialize, Default, Clone)]
 #[serde(rename_all = "camelCase")]
-
 struct FileWriteResult {
     mtime: u64,
     conflict: bool,
 }
-
 
 fn file_mtime(full: &Path) -> Result<u64, String> {
     let modified = fs::metadata(full)
@@ -1161,7 +1113,6 @@ fn file_mtime(full: &Path) -> Result<u64, String> {
         .map_err(|e| e.to_string())?
         .as_millis() as u64)
 }
-
 
 fn safe_new_path(root: &Path, rel: &str) -> Result<PathBuf, String> {
     if rel.trim().is_empty() {
@@ -1182,7 +1133,6 @@ fn safe_new_path(root: &Path, rel: &str) -> Result<PathBuf, String> {
     Ok(full)
 }
 
-
 fn safe_existing_entry(root: &Path, rel: &str) -> Result<PathBuf, String> {
     if rel.trim().is_empty() {
         return Err("不能操作仓库根目录".into());
@@ -1201,7 +1151,6 @@ fn safe_existing_entry(root: &Path, rel: &str) -> Result<PathBuf, String> {
     Ok(entry)
 }
 
-
 fn safe_existing_path(root: &Path, rel: &str) -> Result<PathBuf, String> {
     if rel.trim().is_empty() {
         return Err("不能操作仓库根目录".into());
@@ -1214,7 +1163,6 @@ fn safe_existing_path(root: &Path, rel: &str) -> Result<PathBuf, String> {
 }
 
 #[tauri::command]
-
 fn clipboard_read_text() -> String {
     #[cfg(target_os = "macos")]
     {
@@ -1247,7 +1195,6 @@ fn clipboard_read_text() -> String {
 }
 
 #[tauri::command]
-
 fn clipboard_write_text(text: String) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     {
@@ -1296,7 +1243,6 @@ fn clipboard_write_text(text: String) -> Result<(), String> {
 }
 
 #[tauri::command]
-
 fn fs_reveal_entry(root: String, rel: String) -> Result<(), String> {
     let root_path = PathBuf::from(&root).canonicalize().map_err(|e| e.to_string())?;
     let rel = if rel == "." { String::new() } else { rel };
@@ -1343,7 +1289,6 @@ fn fs_reveal_entry(root: String, rel: String) -> Result<(), String> {
 }
 
 #[tauri::command]
-
 fn fs_create_file(root: String, rel: String) -> Result<(), String> {
     let root_path = PathBuf::from(&root).canonicalize().map_err(|e| e.to_string())?;
     let full = safe_new_path(&root_path, &rel)?;
@@ -1356,7 +1301,6 @@ fn fs_create_file(root: String, rel: String) -> Result<(), String> {
 }
 
 #[tauri::command]
-
 fn fs_create_dir(root: String, rel: String) -> Result<(), String> {
     let root_path = PathBuf::from(&root).canonicalize().map_err(|e| e.to_string())?;
     let full = safe_new_path(&root_path, &rel)?;
@@ -1364,7 +1308,6 @@ fn fs_create_dir(root: String, rel: String) -> Result<(), String> {
 }
 
 #[tauri::command]
-
 fn fs_rename_entry(root: String, from: String, to: String) -> Result<(), String> {
     let root_path = PathBuf::from(&root).canonicalize().map_err(|e| e.to_string())?;
     let source = safe_existing_entry(&root_path, &from)?;
@@ -1379,7 +1322,6 @@ fn fs_rename_entry(root: String, from: String, to: String) -> Result<(), String>
 }
 
 #[tauri::command]
-
 fn fs_delete_entry(root: String, rel: String) -> Result<(), String> {
     let root_path = PathBuf::from(&root).canonicalize().map_err(|e| e.to_string())?;
     let full = safe_existing_entry(&root_path, &rel)?;
@@ -1392,7 +1334,106 @@ fn fs_delete_entry(root: String, rel: String) -> Result<(), String> {
 // 前端收到后自动重载文件树与 Git 状态，不需要用户手动刷新。
 
 #[derive(Default)]
+struct FsWatchState(Mutex<Option<notify::RecommendedWatcher>>);
 
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct FsChangePayload {
+    root: String,
+    paths: Vec<String>,
+}
+
+/// `.git` 目录里真正会影响界面的是 HEAD / index / refs 等，对象库与日志的写入全是噪声。
+fn fs_event_noise(rel: &str) -> bool {
+    let tail = if let Some((_, tail)) = rel.split_once(".git/") {
+        tail
+    } else if let Some(tail) = rel.strip_prefix(".git/") {
+        tail
+    } else {
+        return rel == ".git";
+    };
+    tail.starts_with("objects/")
+        || tail.starts_with("logs/")
+        || tail.starts_with("lfs/")
+        || tail.starts_with("hooks/")
+        || tail.ends_with(".lock")
+}
+
+fn fs_event_collect(event: notify::Result<notify::Event>, base: &Path, out: &mut Vec<String>) {
+    let Ok(event) = event else { return };
+    if matches!(event.kind, notify::EventKind::Access(_)) {
+        return;
+    }
+    for path in event.paths {
+        let Ok(rel) = path.strip_prefix(base) else { continue };
+        let rel = rel.to_string_lossy().replace('\\', "/");
+        if rel.is_empty() || fs_event_noise(&rel) {
+            continue;
+        }
+        if !out.iter().any(|item| item == &rel) {
+            out.push(rel);
+        }
+    }
+}
+
+#[tauri::command]
+fn watch_workspace(app: tauri::AppHandle, state: State<'_, FsWatchState>, root: String) -> Result<(), String> {
+    let base = PathBuf::from(&root).canonicalize().map_err(|e| e.to_string())?;
+    let (tx, rx) = std::sync::mpsc::channel::<notify::Result<notify::Event>>();
+    let mut watcher = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
+        let _ = tx.send(res);
+    })
+    .map_err(|e| e.to_string())?;
+    watcher
+        .watch(&base, notify::RecursiveMode::Recursive)
+        .map_err(|e| e.to_string())?;
+
+    // 只保留最新一个工作区的监听；旧 watcher 被替换即自动停止。
+    *state.0.lock().unwrap() = Some(watcher);
+
+    std::thread::spawn(move || {
+        let root_text = base.to_string_lossy().to_string();
+        loop {
+            let first = match rx.recv() {
+                Ok(event) => event,
+                Err(_) => break,
+            };
+            let mut paths = Vec::new();
+            fs_event_collect(first, &base, &mut paths);
+
+            // 400ms 合并窗口：复制目录、git checkout 这类操作一次会产生成百上千个事件。
+            let deadline = std::time::Instant::now() + std::time::Duration::from_millis(400);
+            loop {
+                let now = std::time::Instant::now();
+                if now >= deadline {
+                    break;
+                }
+                match rx.recv_timeout(deadline - now) {
+                    Ok(event) => fs_event_collect(event, &base, &mut paths),
+                    Err(_) => break,
+                }
+            }
+
+            if paths.is_empty() {
+                continue;
+            }
+            if paths.len() > 200 {
+                paths.truncate(200);
+            }
+            let _ = app.emit(
+                "gits://fs-changed",
+                FsChangePayload {
+                    root: root_text.clone(),
+                    paths,
+                },
+            );
+        }
+    });
+
+    Ok(())
+}
+
+#[tauri::command]
 fn fs_delete_entry_permanent(root: String, rel: String) -> Result<(), String> {
     let root_path = PathBuf::from(&root).canonicalize().map_err(|e| e.to_string())?;
     let full = safe_existing_entry(&root_path, &rel)?;
@@ -1402,7 +1443,6 @@ fn fs_delete_entry_permanent(root: String, rel: String) -> Result<(), String> {
         fs::remove_file(full).map_err(|e| e.to_string())
     }
 }
-
 
 fn copy_recursive(source: &Path, target: &Path) -> Result<(), String> {
     let meta = fs::symlink_metadata(source).map_err(|e| e.to_string())?;
@@ -1422,7 +1462,6 @@ fn copy_recursive(source: &Path, target: &Path) -> Result<(), String> {
 }
 
 #[tauri::command]
-
 fn fs_copy_entry(root: String, from: String, to: String) -> Result<(), String> {
     let root_path = PathBuf::from(&root).canonicalize().map_err(|e| e.to_string())?;
     let source = safe_existing_entry(&root_path, &from)?;
@@ -1440,7 +1479,6 @@ fn fs_copy_entry(root: String, from: String, to: String) -> Result<(), String> {
     }
     Ok(())
 }
-
 
 fn collect_files(dir: &Path, root: &Path, out: &mut Vec<String>, limit: usize) {
     if out.len() >= limit {
@@ -1472,7 +1510,6 @@ fn collect_files(dir: &Path, root: &Path, out: &mut Vec<String>, limit: usize) {
 
 #[derive(Serialize, Clone, Default)]
 #[serde(rename_all = "camelCase")]
-
 struct SearchHit {
     line: u32,
     column: u32,
@@ -1481,7 +1518,6 @@ struct SearchHit {
 
 #[derive(Serialize, Clone, Default)]
 #[serde(rename_all = "camelCase")]
-
 struct SearchFile {
     path: String,
     matches: Vec<SearchHit>,
@@ -1489,7 +1525,6 @@ struct SearchFile {
 
 #[derive(Serialize, Clone, Default)]
 #[serde(rename_all = "camelCase")]
-
 struct SearchResult {
     files: Vec<SearchFile>,
     total: usize,
@@ -1498,7 +1533,6 @@ struct SearchResult {
 }
 
 /// 极简 glob：支持 `*` `?` `**`，也允许写成多个模式用逗号分隔
-
 fn glob_match(pattern: &str, text: &str) -> bool {
     let p: Vec<char> = pattern.chars().collect();
     let t: Vec<char> = text.chars().collect();
@@ -1526,7 +1560,6 @@ fn glob_match(pattern: &str, text: &str) -> bool {
     pi == p.len()
 }
 
-
 fn glob_list_match(list: &str, path: &str) -> bool {
     let name = path.rsplit('/').next().unwrap_or(path);
     list.split(',')
@@ -1541,7 +1574,6 @@ fn glob_list_match(list: &str, path: &str) -> bool {
             }
         })
 }
-
 
 fn text_matches(
     line: &str,
@@ -1570,11 +1602,9 @@ fn text_matches(
     Some((line[..start].chars().count(), needle.chars().count()))
 }
 
-
 fn byte_to_col(line: &str, byte: usize) -> usize {
     line[..byte].chars().count()
 }
-
 
 fn is_word_boundary(line: &str, byte_start: usize, len: usize) -> bool {
     let chars: Vec<char> = line.chars().collect();
@@ -1585,13 +1615,11 @@ fn is_word_boundary(line: &str, byte_start: usize, len: usize) -> bool {
     before_ok && after_ok
 }
 
-
 fn is_word_char(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
 }
 
 #[tauri::command]
-
 fn search_text(
     root: String,
     query: String,
@@ -1699,7 +1727,6 @@ fn search_text(
 }
 
 #[tauri::command]
-
 fn list_files(root: String, limit: Option<usize>) -> Vec<String> {
     let root_path = Path::new(&root);
     if !root_path.is_dir() {
@@ -1710,7 +1737,6 @@ fn list_files(root: String, limit: Option<usize>) -> Vec<String> {
     out.sort();
     out
 }
-
 
 fn image_mime(name: &str) -> Option<&'static str> {
     let ext = Path::new(name).extension()?.to_string_lossy().to_lowercase();
@@ -1727,7 +1753,6 @@ fn image_mime(name: &str) -> Option<&'static str> {
 }
 
 #[tauri::command]
-
 fn read_file(root: String, rel: String) -> Result<FileContent, String> {
     let root_path = PathBuf::from(&root).canonicalize().map_err(|e| e.to_string())?;
     let full = safe_join(&root_path, &rel)?.canonicalize().map_err(|e| e.to_string())?;
@@ -1789,11 +1814,9 @@ fn read_file(root: String, rel: String) -> Result<FileContent, String> {
     })
 }
 
-
 static SAVE_SEQ: AtomicU64 = AtomicU64::new(0);
 
 #[tauri::command]
-
 fn fs_write_file(
     root: String,
     rel: String,
@@ -1842,7 +1865,6 @@ fn fs_write_file(
 }
 
 #[tauri::command]
-
 fn git_diff(root: String, path: String, staged: bool) -> CommandResult {
     let root_path = PathBuf::from(&root);
     let mut args = vec![
@@ -1860,7 +1882,6 @@ fn git_diff(root: String, path: String, staged: bool) -> CommandResult {
 }
 
 #[tauri::command]
-
 fn git_file_at_rev(root: String, path: String, rev: String) -> CommandResult {
     let root_path = PathBuf::from(&root);
     let spec = format!("{}:{}", rev, path);
@@ -1869,7 +1890,6 @@ fn git_file_at_rev(root: String, path: String, rev: String) -> CommandResult {
 
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
-
 struct BranchEntry {
     name: String,
     full_name: String,
@@ -1879,7 +1899,6 @@ struct BranchEntry {
 }
 
 #[tauri::command]
-
 fn git_branches(root: String) -> Vec<BranchEntry> {
     let root_path = PathBuf::from(&root);
     let out = git_in(
@@ -1923,13 +1942,11 @@ fn git_branches(root: String) -> Vec<BranchEntry> {
 }
 
 #[tauri::command]
-
 fn git_switch_branch(root: String, name: String) -> CommandResult {
     git_in(&PathBuf::from(root), &["switch", &name])
 }
 
 #[tauri::command]
-
 fn git_create_branch(root: String, name: String, start: String, checkout: bool) -> CommandResult {
     let name = name.trim();
     if name.is_empty() {
@@ -1953,7 +1970,6 @@ fn git_create_branch(root: String, name: String, start: String, checkout: bool) 
 }
 
 #[tauri::command]
-
 fn git_rename_branch(root: String, old_name: String, new_name: String) -> CommandResult {
     let old_name = old_name.trim();
     let new_name = new_name.trim();
@@ -1972,7 +1988,6 @@ fn git_rename_branch(root: String, old_name: String, new_name: String) -> Comman
 }
 
 #[tauri::command]
-
 fn git_delete_branch(root: String, name: String, force: bool) -> CommandResult {
     git_in(
         &PathBuf::from(root),
@@ -1981,7 +1996,6 @@ fn git_delete_branch(root: String, name: String, force: bool) -> CommandResult {
 }
 
 #[tauri::command]
-
 fn git_merge_branch(root: String, name: String) -> CommandResult {
     let root_path = PathBuf::from(root);
     let name = name.trim();
@@ -2031,7 +2045,6 @@ fn git_merge_branch(root: String, name: String) -> CommandResult {
 }
 
 #[tauri::command]
-
 fn git_push_branch(
     root: String,
     remote: String,
@@ -2065,7 +2078,6 @@ fn git_push_branch(
 }
 
 #[tauri::command]
-
 fn git_delete_remote_branch(root: String, remote: String, name: String) -> CommandResult {
     let remote = remote.trim();
     let name = name.trim();
@@ -2085,7 +2097,6 @@ fn git_delete_remote_branch(root: String, remote: String, name: String) -> Comma
 
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
-
 struct RemoteEntry {
     name: String,
     fetch_url: String,
@@ -2093,7 +2104,6 @@ struct RemoteEntry {
 }
 
 #[tauri::command]
-
 fn git_remotes(root: String) -> Vec<RemoteEntry> {
     let out = git_in(&PathBuf::from(root), &["remote", "-v"]);
     if !out.ok {
@@ -2124,7 +2134,6 @@ fn git_remotes(root: String) -> Vec<RemoteEntry> {
 
 #[derive(Serialize, Clone, Default)]
 #[serde(rename_all = "camelCase")]
-
 struct GitCommit {
     hash: String,
     parents: Vec<String>,
@@ -2137,7 +2146,6 @@ struct GitCommit {
 
 #[derive(Serialize, Clone, Default)]
 #[serde(rename_all = "camelCase")]
-
 struct GitLogResult {
     commits: Vec<GitCommit>,
     total: u32,
@@ -2145,7 +2153,6 @@ struct GitLogResult {
 }
 
 #[tauri::command]
-
 fn git_log(root: String, scope: String, limit: u32, skip: u32) -> GitLogResult {
     let root_path = PathBuf::from(root);
     let mut args: Vec<String> = vec![
@@ -2221,7 +2228,6 @@ fn git_log(root: String, scope: String, limit: u32, skip: u32) -> GitLogResult {
 
 #[derive(Serialize, Clone, Default)]
 #[serde(rename_all = "camelCase")]
-
 struct GitCommitFile {
     path: String,
     additions: i64,
@@ -2231,7 +2237,6 @@ struct GitCommitFile {
 
 #[derive(Serialize, Clone, Default)]
 #[serde(rename_all = "camelCase")]
-
 struct GitCommitDetail {
     body: String,
     files: Vec<GitCommitFile>,
@@ -2239,7 +2244,6 @@ struct GitCommitDetail {
 }
 
 #[tauri::command]
-
 fn git_commit_detail(root: String, sha: String) -> GitCommitDetail {
     let root_path = PathBuf::from(root);
     let body = git_in(
@@ -2302,13 +2306,11 @@ fn git_commit_detail(root: String, sha: String) -> GitCommitDetail {
 
 #[derive(Serialize, Deserialize, Clone, Default)]
 #[serde(rename_all = "camelCase")]
-
 struct SessionState {
     last_workspace: Option<String>,
     last_view: Option<String>,
     recent: Vec<String>,
 }
-
 
 fn session_file(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     let dir = app
@@ -2321,7 +2323,6 @@ fn session_file(app: &tauri::AppHandle) -> Result<PathBuf, String> {
 }
 
 #[tauri::command]
-
 fn load_session(app: tauri::AppHandle) -> SessionState {
     let Ok(path) = session_file(&app) else {
         return SessionState::default();
@@ -2333,7 +2334,6 @@ fn load_session(app: tauri::AppHandle) -> SessionState {
 }
 
 #[tauri::command]
-
 fn save_session(app: tauri::AppHandle, session: SessionState) -> bool {
     let Ok(path) = session_file(&app) else {
         return false;
@@ -2346,9 +2346,86 @@ fn save_session(app: tauri::AppHandle, session: SessionState) -> bool {
 
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
+struct WindowContext {
+    kind: String,
+    root: String,
+    path: Option<String>,
+}
 
+#[derive(Default)]
+struct WindowRegistry {
+    seq: AtomicU64,
+    contexts: Mutex<HashMap<String, WindowContext>>,
+}
+
+#[tauri::command]
+fn open_detached_window(
+    app: tauri::AppHandle,
+    registry: State<WindowRegistry>,
+    kind: String,
+    root: String,
+    path: Option<String>,
+) -> Result<(), String> {
+    let kind = match kind.as_str() {
+        "file" => "file",
+        "workspace" => "workspace",
+        _ => return Err("不支持的窗口类型".into()),
+    };
+    let root_path = PathBuf::from(&root).canonicalize().map_err(|e| e.to_string())?;
+    if !root_path.is_dir() {
+        return Err("仓库目录不存在".into());
+    }
+    let root = root_path.to_string_lossy().to_string();
+    let file_path = if kind == "file" {
+        let rel = path.ok_or_else(|| "缺少要打开的文件".to_string())?;
+        let full = safe_join(&root_path, &rel)?.canonicalize().map_err(|e| e.to_string())?;
+        if !full.starts_with(&root_path) || !full.is_file() {
+            return Err("只能在新窗口打开仓库内的文件".into());
+        }
+        Some(rel)
+    } else {
+        None
+    };
+
+    let seq = registry.seq.fetch_add(1, Ordering::Relaxed);
+    let label = format!("{}-{}", kind, seq);
+    let title = match &file_path {
+        Some(rel) => format!("{} — Gits", Path::new(rel).file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| rel.clone())),
+        None => format!("{} — Gits", Path::new(&root).file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| root.clone())),
+    };
+    let mut builder = WebviewWindowBuilder::new(&app, label.clone(), WebviewUrl::App("index.html".into()))
+        .title(title)
+        .inner_size(if kind == "file" { 980.0 } else { 1440.0 }, if kind == "file" { 760.0 } else { 900.0 })
+        .min_inner_size(if kind == "file" { 720.0 } else { 1080.0 }, if kind == "file" { 520.0 } else { 680.0 })
+        .resizable(true)
+        .visible(true);
+    #[cfg(target_os = "macos")]
+    {
+        builder = builder
+            .title_bar_style(tauri::TitleBarStyle::Overlay)
+            .hidden_title(true);
+    }
+    let window = builder.build().map_err(|e| e.to_string())?;
+    registry
+        .contexts
+        .lock()
+        .map_err(|_| "窗口状态锁定失败".to_string())?
+        .insert(label, WindowContext { kind: kind.to_string(), root, path: file_path });
+    window.show().map_err(|e| e.to_string())?;
+    window.set_focus().map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[tauri::command]
+fn window_context(window: tauri::Window, registry: State<WindowRegistry>) -> Option<WindowContext> {
+    registry.contexts.lock().ok()?.get(window.label()).cloned()
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .manage(WindowRegistry::default())
+        .manage(FsWatchState::default())
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             #[cfg(target_os = "macos")]
@@ -2374,62 +2451,310 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             git_version,
-            git_sync_state,
             git_status,
-            list_dir,
-            load_session,
-            save_session,
-            read_file,
-            fs_reveal_entry,
-            fs_write_file,
-            git_stage,
-            git_unstage,
-            git_discard,
-            git_commit,
-            git_diff,
-            git_file_at_rev,
-            git_log,
-            git_commit_detail,
-            git_branches,
-            git_switch_branch,
-            git_create_branch,
-            git_rename_branch,
-            git_delete_branch,
-            git_merge_branch,
-            git_rebase,
-            git_push_branch,
-            git_delete_remote_branch,
-            git_conflict_sides,
-            git_resolve_conflict,
-            git_operation_continue,
-            git_operation_abort,
-            git_tags,
-            git_checkout_tag,
-            git_tag_create,
-            git_tag_delete,
-            git_remotes,
             git_fetch,
             git_pull,
-            git_push,
-            git_push_force_with_lease,
+            git_sync_state,
+            git_resolve_conflict,
+            git_conflict_sides,
             git_stash_list,
             git_stash_save,
             git_stash_apply,
             git_stash_pop,
             git_stash_drop,
+            git_operation_continue,
+            git_operation_abort,
+            git_push_force_with_lease,
+            git_push,
+            git_tags,
+            git_checkout_tag,
+            git_rebase,
+            git_tag_create,
+            git_tag_delete,
+            git_stage,
+            git_unstage,
+            git_discard,
+            git_commit,
+            list_dir,
+            list_files,
+            search_text,
+            read_file,
+            fs_write_file,
+            fs_reveal_entry,
             clipboard_read_text,
             clipboard_write_text,
+            open_terminal,
+            open_detached_window,
+            window_context,
             fs_create_file,
             fs_create_dir,
             fs_rename_entry,
             fs_delete_entry,
             fs_delete_entry_permanent,
+            watch_workspace,
             fs_copy_entry,
-            open_terminal,
-            list_files,
-            search_text
+            git_diff,
+            git_file_at_rev,
+            git_branches,
+            git_switch_branch,
+            git_create_branch,
+            git_rename_branch,
+            git_merge_branch,
+            git_delete_branch,
+            git_push_branch,
+            git_delete_remote_branch,
+            git_remotes,
+            git_log,
+            git_commit_detail,
+            load_session,
+            save_session
         ])
         .run(tauri::generate_context!())
         .expect("error while running Gits");
 }
 
+#[cfg(test)]
+mod smoke_tests {
+    use super::*;
+
+    #[test]
+    fn git_write_flow() {
+        let dir = std::env::temp_dir().join(format!("gits-rust-smoke-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let git = |args: &[&str]| {
+            std::process::Command::new("git")
+                .current_dir(&dir)
+                .args(args)
+                .status()
+                .unwrap()
+        };
+        assert!(git(&["init", "-q", "-b", "main"]).success());
+        assert!(git(&["config", "user.name", "gits-test"]).success());
+        assert!(git(&["config", "user.email", "gits@example.com"]).success());
+        fs::write(dir.join("a.txt"), "one\n").unwrap();
+        let root = dir.to_string_lossy().to_string();
+        assert!(git_stage(root.clone(), vec![]).ok);
+        assert!(git_commit(root.clone(), "first".into()).ok);
+        assert_eq!(git_in(&dir, &["rev-list", "--count", "HEAD"]).stdout.trim(), "1");
+
+        fs::write(dir.join("a.txt"), "two\n").unwrap();
+        assert!(git_discard(root.clone(), vec!["a.txt".into()]).ok);
+        assert_eq!(fs::read_to_string(dir.join("a.txt")).unwrap(), "one\n");
+
+        fs::write(dir.join("a.txt"), "three\n").unwrap();
+        assert!(git_stage(root.clone(), vec!["a.txt".into()]).ok);
+        assert!(git_unstage(root.clone(), vec!["a.txt".into()]).ok);
+        let status = git_status(root.clone());
+        assert!(status.entries.iter().any(|entry| entry.path == "a.txt" && entry.unstaged));
+
+        let sha = git_in(&dir, &["rev-parse", "HEAD"]).stdout.trim().to_string();
+        assert!(git_tag_create(root.clone(), "v-smoke".into(), sha).ok);
+        let tags = git_tags(root.clone());
+        assert_eq!(tags.len(), 1);
+        assert!(git_tag_delete(root.clone(), "v-smoke".into()).ok);
+        assert!(git_push(root.clone()).ok == false);
+        assert!(!git_push_force_with_lease(root.clone()).ok, "没有上游时不能强制推送");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn file_ops_and_history_ops() {
+        let dir = std::env::temp_dir().join(format!("gits-rust-fs-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("src/sub")).unwrap();
+        let git = |args: &[&str]| {
+            std::process::Command::new("git")
+                .current_dir(&dir)
+                .args(args)
+                .status()
+                .unwrap()
+        };
+        assert!(git(&["init", "-q", "-b", "main"]).success());
+        assert!(git(&["config", "user.name", "gits-test"]).success());
+        assert!(git(&["config", "user.email", "gits@example.com"]).success());
+        fs::write(dir.join("base.txt"), "base\n").unwrap();
+        fs::write(dir.join("src/sub/nested.txt"), "nested\n").unwrap();
+        let root = dir.to_string_lossy().to_string();
+        assert!(git_stage(root.clone(), vec![]).ok);
+        assert!(git_commit(root.clone(), "base".into()).ok);
+        assert!(git_tag_create(root.clone(), "v1".into(), git_in(&dir, &["rev-parse", "HEAD"]).stdout.trim().to_string()).ok);
+
+        // rename to the same path is a no-op
+        assert!(fs_rename_entry(root.clone(), "base.txt".into(), "base.txt".into()).is_ok());
+
+        // copy file and folder, then permanently delete them
+        assert!(fs_copy_entry(root.clone(), "base.txt".into(), "base-copy.txt".into()).is_ok());
+        assert_eq!(fs::read_to_string(dir.join("base-copy.txt")).unwrap(), "base\n");
+        assert!(fs_copy_entry(root.clone(), "src".into(), "src-copy".into()).is_ok());
+        assert_eq!(fs::read_to_string(dir.join("src-copy/sub/nested.txt")).unwrap(), "nested\n");
+        assert!(fs_copy_entry(root.clone(), "src".into(), "src/nested".into()).is_err(), "复制到自身内部必须失败");
+        assert!(fs_delete_entry_permanent(root.clone(), "base-copy.txt".into()).is_ok());
+        assert!(!dir.join("base-copy.txt").exists());
+        assert!(fs_delete_entry_permanent(root.clone(), "src-copy".into()).is_ok());
+        assert!(!dir.join("src-copy").exists());
+
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(dir.join("src"), dir.join("src-link")).unwrap();
+            assert!(fs_delete_entry_permanent(root.clone(), "src-link".into()).is_err(), "符号链接不能被永久删除");
+            assert!(dir.join("src-link").exists(), "符号链接本身必须保留");
+            assert!(dir.join("src/sub/nested.txt").exists(), "链接目标不能被误删");
+        }
+
+        // detach at tag
+        let tag_sha = git_in(&dir, &["rev-parse", "v1"]).stdout.trim().to_string();
+        assert!(git_checkout_tag(root.clone(), "v1".into()).ok);
+        assert_eq!(git_in(&dir, &["rev-parse", "HEAD"]).stdout.trim(), tag_sha);
+        assert!(git_in(&dir, &["switch", "-q", "main"]).ok);
+
+        // feature commit then main moves, rebase feature onto main
+        assert!(git_in(&dir, &["switch", "-q", "-c", "feature"]).ok);
+        fs::write(dir.join("feature.txt"), "feature\n").unwrap();
+        assert!(git_stage(root.clone(), vec![]).ok);
+        assert!(git_commit(root.clone(), "feature".into()).ok);
+        assert!(git_in(&dir, &["switch", "-q", "main"]).ok);
+        fs::write(dir.join("main.txt"), "main\n").unwrap();
+        assert!(git_stage(root.clone(), vec![]).ok);
+        assert!(git_commit(root.clone(), "main".into()).ok);
+        assert!(git_in(&dir, &["switch", "-q", "feature"]).ok);
+        let main_sha = git_in(&dir, &["rev-parse", "main"]).stdout.trim().to_string();
+        assert!(git_rebase(root.clone(), "main".into()).ok);
+        assert_eq!(git_in(&dir, &["rev-parse", "HEAD~1"]).stdout.trim(), main_sha, "变基后父提交应为主分支最新提交");
+
+        // 保存文件不应改变原文件权限位
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let path = dir.join("src/sub/nested.txt");
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+            assert!(fs_write_file(root.clone(), "src/sub/nested.txt".into(), "nested2\n".into(), None).is_ok());
+            assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o755);
+        }
+        let _ = fs::remove_dir_all(&dir);
+    }
+    #[test]
+    fn sync_state_and_conflict_flow() {
+        let base = std::env::temp_dir().join(format!("gits-rust-sync-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let remote = base.join("remote.git");
+        let work = base.join("work");
+        let other = base.join("other");
+        fs::create_dir_all(&remote).unwrap();
+        let run = |cwd: &Path, args: &[&str]| {
+            std::process::Command::new("git")
+                .current_dir(cwd)
+                .args(args)
+                .output()
+                .unwrap()
+        };
+        assert!(run(&remote, &["init", "-q", "--bare"]).status.success());
+        assert!(run(&remote, &["symbolic-ref", "HEAD", "refs/heads/main"]).status.success());
+        assert!(run(&base, &["init", "-q", "-b", "main", "work"]).status.success());
+        for dir in [&work, &other] {
+            let _ = fs::create_dir_all(dir);
+        }
+        assert!(run(&work, &["config", "user.name", "gits-test"]).status.success());
+        assert!(run(&work, &["config", "user.email", "gits@example.com"]).status.success());
+        fs::write(work.join("a.txt"), "base\n").unwrap();
+        assert!(run(&work, &["add", "a.txt"]).status.success());
+        assert!(run(&work, &["commit", "-q", "-m", "base"]).status.success());
+        assert!(run(&work, &["remote", "add", "origin", remote.to_string_lossy().as_ref()]).status.success());
+        assert!(run(&work, &["push", "-q", "-u", "origin", "main"]).status.success());
+
+        assert!(run(&base, &["clone", "-q", remote.to_string_lossy().as_ref(), "other"]).status.success());
+        assert!(run(&other, &["config", "user.name", "other"]).status.success());
+        assert!(run(&other, &["config", "user.email", "other@example.com"]).status.success());
+        fs::write(other.join("a.txt"), "remote\n").unwrap();
+        assert!(run(&other, &["commit", "-q", "-am", "remote"]).status.success());
+        assert!(run(&other, &["push", "-q", "origin", "main"]).status.success());
+
+        fs::write(work.join("a.txt"), "local\n").unwrap();
+        assert!(run(&work, &["commit", "-q", "-am", "local"]).status.success());
+        assert!(run(&work, &["fetch", "-q", "origin"]).status.success());
+        let root = work.to_string_lossy().to_string();
+        let state = git_sync_state(root.clone());
+        assert!(state.has_upstream);
+        assert_eq!(state.ahead, 1);
+        assert_eq!(state.behind, 1);
+        assert_eq!(state.operation, "none");
+
+        let merge = git_merge_branch(root.clone(), "origin/main".into());
+        assert!(!merge.ok);
+        let state = git_sync_state(root.clone());
+        assert_eq!(state.operation, "merge");
+        assert_eq!(state.conflicts, vec!["a.txt".to_string()]);
+        assert!(git_operation_abort(root.clone()).ok);
+        assert_eq!(git_sync_state(root.clone()).operation, "none");
+
+        let pull = git_pull(root.clone(), Some("rebase".into()), None, None, None);
+        assert!(!pull.ok, "分叉时变基拉取应产生冲突而不是自动中止");
+        let state = git_sync_state(root.clone());
+        assert_eq!(state.operation, "rebase");
+        assert!(state.conflicts.contains(&"a.txt".to_string()));
+        assert!(git_operation_abort(root.clone()).ok);
+
+        assert!(!git_merge_branch(root.clone(), "origin/main".into()).ok);
+        assert!(git_resolve_conflict(root.clone(), "a.txt".into(), "theirs".into()).ok);
+        assert_eq!(git_sync_state(root.clone()).conflicts.len(), 0);
+        assert!(git_operation_continue(root.clone()).ok);
+        assert_eq!(git_sync_state(root.clone()).operation, "none");
+        assert_eq!(fs::read_to_string(work.join("a.txt")).unwrap(), "remote\n");
+        assert!(git_push_force_with_lease(root.clone()).ok, "有上游时 --force-with-lease 应可推送");
+        let _ = fs::remove_dir_all(&base);
+    }
+
+
+    #[test]
+    fn stash_and_conflict_sides_flow() {
+        let dir = std::env::temp_dir().join(format!("gits-rust-stash-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let git = |args: &[&str]| {
+            std::process::Command::new("git")
+                .current_dir(&dir)
+                .args(args)
+                .status()
+                .unwrap()
+        };
+        assert!(git(&["init", "-q", "-b", "main"]).success());
+        assert!(git(&["config", "user.name", "gits-test"]).success());
+        assert!(git(&["config", "user.email", "gits@example.com"]).success());
+        fs::write(dir.join("a.txt"), "one\n").unwrap();
+        let root = dir.to_string_lossy().to_string();
+        assert!(git_stage(root.clone(), vec![]).ok);
+        assert!(git_commit(root.clone(), "base".into()).ok);
+
+        fs::write(dir.join("a.txt"), "stashed\n").unwrap();
+        fs::write(dir.join("new.txt"), "untracked\n").unwrap();
+        assert!(git_stash_save(root.clone(), "work in progress".into()).ok);
+        assert_eq!(fs::read_to_string(dir.join("a.txt")).unwrap(), "one\n");
+        assert!(!dir.join("new.txt").exists());
+        let stashes = git_stash_list(root.clone());
+        assert_eq!(stashes.len(), 1);
+        assert_eq!(stashes[0].index, 0);
+        assert!(stashes[0].message.contains("work in progress"));
+
+        fs::write(dir.join("a.txt"), "head\n").unwrap();
+        assert!(git_stage(root.clone(), vec![]).ok);
+        assert!(git_commit(root.clone(), "head change".into()).ok);
+        assert!(!git_stash_pop(root.clone(), 0).ok, "stash 与 HEAD 修改同一文件时应冲突");
+        let state = git_sync_state(root.clone());
+        assert_eq!(state.operation, "none");
+        assert!(state.conflicts.contains(&"a.txt".to_string()));
+
+        let sides = git_conflict_sides(root.clone(), "a.txt".into());
+        assert!(sides.error.is_none());
+        assert!(sides.ours.contains("head"));
+        assert!(sides.theirs.contains("stashed"));
+        assert!(sides.working.contains("<<<<<<<"));
+        assert!(git_conflict_sides(root.clone(), "../secret".into()).error.is_some());
+
+        assert!(git_resolve_conflict(root.clone(), "a.txt".into(), "theirs".into()).ok);
+        assert_eq!(fs::read_to_string(dir.join("a.txt")).unwrap(), "stashed\n");
+        assert_eq!(git_sync_state(root.clone()).conflicts.len(), 0);
+        assert!(git_stash_drop(root.clone(), 0).ok);
+        assert!(git_stash_list(root.clone()).is_empty());
+        let _ = fs::remove_dir_all(&dir);
+    }
+}
