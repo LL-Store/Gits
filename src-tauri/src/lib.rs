@@ -253,6 +253,17 @@ fn make_entry(
 
 #[tauri::command]
 
+fn git_fetch(root: String) -> CommandResult {
+    let path = Path::new(&root);
+    if !path.is_dir() {
+        return CommandResult { ok: false, code: -1, stdout: String::new(), stderr: "仓库目录不存在".into() };
+    }
+    git_in(path, &["fetch", "--all", "--prune"])
+}
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+
 struct TagEntry {
     name: String,
     sha: String,
@@ -292,6 +303,61 @@ fn git_tags(root: String) -> Vec<TagEntry> {
 }
 
 #[tauri::command]
+
+fn git_pull(
+    root: String,
+    strategy: Option<String>,
+    remote: Option<String>,
+    branch: Option<String>,
+    set_upstream: Option<bool>,
+) -> CommandResult {
+    let path = Path::new(&root);
+    if !path.is_dir() {
+        return CommandResult { ok: false, code: -1, stdout: String::new(), stderr: "仓库目录不存在".into() };
+    }
+    let strategy = strategy.unwrap_or_else(|| "ff-only".into());
+    if !matches!(strategy.as_str(), "ff-only" | "rebase" | "merge") {
+        return CommandResult { ok: false, code: -1, stdout: String::new(), stderr: "未知的拉取策略".into() };
+    }
+    let remote = remote.unwrap_or_default();
+    let branch = branch.unwrap_or_default();
+    if (!remote.trim().is_empty() && branch.trim().is_empty())
+        || (remote.trim().is_empty() && !branch.trim().is_empty())
+    {
+        return CommandResult { ok: false, code: -1, stdout: String::new(), stderr: "远程名和分支名必须同时提供".into() };
+    }
+    if remote.trim().starts_with('-') || branch.trim().starts_with('-') {
+        return CommandResult { ok: false, code: -1, stdout: String::new(), stderr: "远程名和分支名不能以 - 开头".into() };
+    }
+
+    let mut args = vec!["pull".to_string()];
+    match strategy.as_str() {
+        "rebase" => args.push("--rebase".into()),
+        "merge" => args.push("--no-rebase".into()),
+        _ => args.push("--ff-only".into()),
+    }
+    if !remote.trim().is_empty() {
+        args.push(remote.trim().to_string());
+        args.push(branch.trim().to_string());
+    }
+    let result = git_in(path, &args);
+    if result.ok && set_upstream.unwrap_or(false) && !remote.trim().is_empty() {
+        let tracking_ref = format!("--set-upstream-to={}/{}", remote.trim(), branch.trim());
+        let tracking = git_in(path, &["branch", tracking_ref.as_str()]);
+        if !tracking.ok {
+            return CommandResult {
+                ok: true,
+                code: result.code,
+                stdout: format!("{}\n已拉取，但设置上游失败：{}", result.stdout.trim(), tracking.stderr.trim()),
+                stderr: String::new(),
+            };
+        }
+    }
+    result
+}
+
+#[derive(Serialize, Default, Clone)]
+#[serde(rename_all = "camelCase")]
 
 struct ConflictSides {
     ours: String,
@@ -449,6 +515,64 @@ fn git_operation_abort(root: String) -> CommandResult {
         }
     };
     git_in(&root_path, &[op, "--abort"])
+}
+
+#[tauri::command]
+
+fn git_push(root: String) -> CommandResult {
+    let path = Path::new(&root);
+    if !path.is_dir() {
+        return CommandResult { ok: false, code: -1, stdout: String::new(), stderr: "仓库目录不存在".into() };
+    }
+    let branch = git_in(path, &["rev-parse", "--abbrev-ref", "HEAD"]);
+    if !branch.ok || branch.stdout.trim().is_empty() || branch.stdout.trim() == "HEAD" {
+        return CommandResult { ok: false, code: branch.code, stdout: branch.stdout, stderr: "当前是分离 HEAD，无法推送；先检出分支".into() };
+    }
+    let upstream = git_in(path, &["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"]);
+    if upstream.ok && !upstream.stdout.trim().is_empty() {
+        return git_in(path, &["push"]);
+    }
+    let remotes = git_in(path, &["remote"]);
+    let names: Vec<&str> = remotes.stdout.lines().map(str::trim).filter(|name| !name.is_empty()).collect();
+    let remote = if names.contains(&"origin") {
+        "origin"
+    } else if names.len() == 1 {
+        names[0]
+    } else if names.is_empty() {
+        return CommandResult {
+            ok: false,
+            code: 1,
+            stdout: String::new(),
+            stderr: "当前分支没有上游，仓库也没有配置远程".into(),
+        };
+    } else {
+        return CommandResult {
+            ok: false,
+            code: 1,
+            stdout: String::new(),
+            stderr: "当前分支没有上游，且存在多个远程；请先在分支视图推送并设置上游".into(),
+        };
+    };
+    git_in(path, &["push", "-u", remote, branch.stdout.trim()])
+}
+
+#[tauri::command]
+
+fn git_push_force_with_lease(root: String) -> CommandResult {
+    let path = Path::new(&root);
+    if !path.is_dir() {
+        return CommandResult { ok: false, code: -1, stdout: String::new(), stderr: "仓库目录不存在".into() };
+    }
+    let upstream = git_in(path, &["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"]);
+    if !upstream.ok || upstream.stdout.trim().is_empty() {
+        return CommandResult {
+            ok: false,
+            code: 1,
+            stdout: String::new(),
+            stderr: "强制推送要求当前分支已有上游；先推送一次并设置上游".into(),
+        };
+    }
+    git_in(path, &["push", "--force-with-lease"])
 }
 
 #[tauri::command]
@@ -1280,6 +1404,45 @@ fn git_delete_remote_branch(root: String, remote: String, name: String) -> Comma
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
 
+struct RemoteEntry {
+    name: String,
+    fetch_url: String,
+    push_url: String,
+}
+
+#[tauri::command]
+
+fn git_remotes(root: String) -> Vec<RemoteEntry> {
+    let out = git_in(&PathBuf::from(root), &["remote", "-v"]);
+    if !out.ok {
+        return Vec::new();
+    }
+
+    let mut remotes: BTreeMap<String, RemoteEntry> = BTreeMap::new();
+    for line in out.stdout.lines() {
+        let fields: Vec<&str> = line.split_whitespace().collect();
+        if fields.len() < 3 {
+            continue;
+        }
+        let entry = remotes
+            .entry(fields[0].to_string())
+            .or_insert_with(|| RemoteEntry {
+                name: fields[0].to_string(),
+                fetch_url: String::new(),
+                push_url: String::new(),
+            });
+        if fields[2] == "(fetch)" {
+            entry.fetch_url = fields[1].to_string();
+        } else if fields[2] == "(push)" {
+            entry.push_url = fields[1].to_string();
+        }
+    }
+    remotes.into_values().collect()
+}
+
+#[derive(Serialize, Clone, Default)]
+#[serde(rename_all = "camelCase")]
+
 struct GitCommit {
     hash: String,
     parents: Vec<String>,
@@ -1561,7 +1724,12 @@ pub fn run() {
             git_tags,
             git_checkout_tag,
             git_tag_create,
-            git_tag_delete
+            git_tag_delete,
+            git_remotes,
+            git_fetch,
+            git_pull,
+            git_push,
+            git_push_force_with_lease
         ])
         .run(tauri::generate_context!())
         .expect("error while running Gits");

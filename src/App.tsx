@@ -3,6 +3,8 @@ import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { DiffView } from '@/components/DiffView';
 import { EditorArea } from '@/components/EditorArea';
 import { BranchView } from '@/components/BranchView';
+import { RemoteView, TagView } from '@/components/StaticViews';
+import { SyncHost } from '@/components/SyncHost';
 import { HistoryView } from '@/components/HistoryView';
 import { Icon } from '@/components/Icon';
 import { IssuePanel } from '@/components/IssuePanel';
@@ -10,7 +12,7 @@ import { OperationLogPanel } from '@/components/OperationLogPanel';
 import { Overview } from '@/components/Overview';
 import { Rail } from '@/components/Rail';
 import { Sidebar } from '@/components/Sidebar';
-import { BranchSidebar, HistorySidebar } from '@/components/SidePanels';
+import { BranchSidebar, HistorySidebar, RemoteSidebar, TagSidebar } from '@/components/SidePanels';
 import { Splitter } from '@/components/Splitter';
 import { StatusBar } from '@/components/StatusBar';
 import { TitleBar } from '@/components/TitleBar';
@@ -63,6 +65,10 @@ function ViewMain() {
       return <BranchView />;
     case 'history':
       return <HistoryView />;
+    case 'tag':
+      return <TagView />;
+    case 'remote':
+      return <RemoteView />;
     default:
       return <WorkspaceMain />;
   }
@@ -76,6 +82,10 @@ function ShellSidebar() {
       return <BranchSidebar />;
     case 'history':
       return <HistorySidebar />;
+    case 'tag':
+      return <TagSidebar />;
+    case 'remote':
+      return <RemoteSidebar />;
     default:
       return <Sidebar />;
   }
@@ -134,6 +144,7 @@ export function App() {
       </div>
       <StatusBar />
       <IssuePanel />
+      <SyncHost />
       {toast && (
         <div className={`toast ${toast.tone}`}>
           <Icon name={toast.tone === 'ok' ? 'check' : toast.tone === 'fail' ? 'x' : 'info'} size={14} />

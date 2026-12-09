@@ -3,6 +3,7 @@ import { ConfirmDialog, type ConfirmState } from '@/components/ConfirmDialog';
 import { Icon } from '@/components/Icon';
 import { gitCheckoutTag, gitDeleteTag, gitTags, isTauri } from '@/lib/api';
 import { useRepoStore } from '@/stores/repo';
+import { useSyncStore } from '@/stores/sync';
 import { useUiStore } from '@/stores/ui';
 import type { TagEntry } from '@/types';
 
@@ -144,6 +145,125 @@ export function TagView() {
         </div>
       </div>
       {confirm && <ConfirmDialog state={confirm} busy={busy} onCancel={() => setConfirm(null)} />}
+    </div>
+  );
+}
+
+export function RemoteView() {
+  const workspace = useRepoStore((state) => state.workspace);
+  const syncState = useRepoStore((state) => state.syncState);
+  const busy = useSyncStore((state) => state.busy);
+  const fetchRemote = useSyncStore((state) => state.fetchRemote);
+  const pull = useSyncStore((state) => state.pull);
+  const push = useSyncStore((state) => state.push);
+  const syncAll = useSyncStore((state) => state.sync);
+  const showToast = useUiStore((state) => state.showToast);
+  const remotes = workspace?.remotes ?? [];
+  const disabled = !workspace || !!busy || remotes.length === 0;
+
+  const startForcePush = () => {
+    if (!workspace || busy) return;
+    if (remotes.length === 0) {
+      showToast('这个仓库还没有配置远程', 'info');
+      return;
+    }
+    if (!syncState?.hasUpstream) {
+      showToast('强制推送要求当前分支已有上游；先正常推送一次并设置上游', 'info');
+      return;
+    }
+    const behindNote = syncState.behind > 0
+      ? `远程 ${syncState.upstream} 目前领先 ${syncState.behind} 个提交，强制推送会覆盖它们。`
+      : `--force-with-lease 会核对 ${syncState.upstream} 是否仍停留在上次抓取的位置；不会先 fetch。`;
+    useUiStore.getState().requestConfirm({
+      title: '强制推送当前分支？',
+      message: `会用本地历史覆盖 ${syncState.upstream}。${behindNote}只有确认远程没有别人的新提交时才继续。`,
+      confirmLabel: '强制推送',
+      danger: true,
+      icon: 'upload',
+      onConfirm: () => {
+        useUiStore.getState().closeConfirm();
+        void push(true);
+      },
+    });
+  };
+
+  return (
+    <div className="pane remote-pane">
+      <div className="pane-head remote-head">
+        <span className="pane-kicker">远程</span>
+        <span className="pane-title">远程与同步</span>
+        <span className="badge-muted remote-count">{remotes.length} 个远程</span>
+        {syncState?.hasUpstream && (
+          <span className={`badge-muted sync-pill ${syncState.ahead > 0 && syncState.behind > 0 ? 'diverged' : ''}`}>
+            {syncState.upstream} <span>↑{syncState.ahead}</span> <span>↓{syncState.behind}</span>
+          </span>
+        )}
+        <span className="grow" />
+        <div className="remote-actions">
+          <button className="btn btn-sm" disabled={disabled} onClick={() => void fetchRemote()}>
+            <Icon name="refresh" size={12} />{busy === 'fetch' ? '抓取中…' : '抓取'}
+          </button>
+          <button
+            className="btn btn-sm"
+            disabled={disabled}
+            onClick={() => void pull()}
+            title="按设置快进、变基或合并；分叉时询问"
+          >
+            <Icon name="download" size={12} />{busy === 'pull' ? '拉取中…' : '拉取'}
+          </button>
+          <button
+            className="btn btn-sm btn-primary"
+            disabled={disabled}
+            onClick={() => void push()}
+            title="推送到当前分支的上游；落后远程时会先提示拉取"
+          >
+            <Icon name="upload" size={12} />{busy === 'push' || busy === 'force' ? '推送中…' : '推送'}
+          </button>
+          <button
+            className="btn btn-sm"
+            disabled={disabled}
+            onClick={() => void syncAll()}
+            title="先拉取，再推送"
+          >
+            <Icon name="cloud" size={12} />{busy === 'sync' ? '同步中…' : '同步'}
+          </button>
+          <button
+            className="icon-btn force-push-btn"
+            data-tip="强制推送（--force-with-lease）"
+            aria-label="强制推送"
+            disabled={!workspace || !!busy || !syncState?.hasUpstream}
+            onClick={startForcePush}
+          >
+            <Icon name="upload" size={13} />
+          </button>
+        </div>
+      </div>
+      <div className="remote-body">
+        {remotes.map((remote) => (
+          <div className="remote-card" key={remote.name} id={`remote-${remote.name}`}>
+            <div className="remote-head">
+              <span className="remote-ico"><Icon name="cloud" size={16} /></span>
+              <b>{remote.name}</b>
+              <span className="grow" />
+            </div>
+            <div className="remote-url"><span>fetch</span><code>{remote.fetchUrl}</code></div>
+            {remote.pushUrl !== remote.fetchUrl && (
+              <div className="remote-url"><span>push</span><code>{remote.pushUrl}</code></div>
+            )}
+          </div>
+        ))}
+        {remotes.length === 0 && (
+          <div className="empty-main">
+            <Icon name="cloud" size={30} />
+            <b>{workspace ? '还没有 remote' : '先打开一个仓库'}</b>
+            <p>{workspace ? '先在终端执行 git remote add origin <url>，回到这里点刷新即可读取。' : '打开仓库后，这里会读取远程地址并提供同步操作。'}</p>
+          </div>
+        )}
+        <div className="note">
+          <Icon name="info" size={14} />
+          拉取默认只在能快进时直接执行；本地已有提交会先询问变基或合并。冲突会保留现场，处理完再继续。
+        </div>
+      </div>
     </div>
   );
 }
