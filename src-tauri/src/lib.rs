@@ -609,6 +609,109 @@ fn git_operation_abort(root: String) -> CommandResult {
 
 #[tauri::command]
 
+fn open_terminal(root: String) -> CommandResult {
+    let path = PathBuf::from(&root);
+    if !path.is_dir() {
+        return CommandResult {
+            ok: false,
+            code: -1,
+            stdout: String::new(),
+            stderr: "仓库目录不存在".into(),
+        };
+    }
+    let target = fs::canonicalize(&path).unwrap_or(path);
+
+    #[cfg(target_os = "macos")]
+    {
+        return run_command(
+            "open",
+            &[
+                "-a".into(),
+                "Terminal".into(),
+                target.to_string_lossy().to_string(),
+            ],
+        );
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        let mut cmd = Command::new("cmd");
+        cmd.current_dir(&target).args(["/C", "start", "cmd.exe"]);
+        return match cmd.output() {
+            Ok(out) => CommandResult {
+                ok: out.status.success(),
+                code: out.status.code().unwrap_or(-1),
+                stdout: String::from_utf8_lossy(&out.stdout).to_string(),
+                stderr: String::from_utf8_lossy(&out.stderr).to_string(),
+            },
+            Err(err) => CommandResult {
+                ok: false,
+                code: -1,
+                stdout: String::new(),
+                stderr: err.to_string(),
+            },
+        };
+    }
+
+    #[cfg(target_os = "linux")]
+    {
+        let mut candidates: Vec<(String, String)> = Vec::new();
+        if let Ok(term) = std::env::var("TERMINAL") {
+            if !term.trim().is_empty() {
+                candidates.push((term, "--working-directory".into()));
+            }
+        }
+        candidates.push(("x-terminal-emulator".into(), String::new()));
+        candidates.push(("gnome-terminal".into(), "--working-directory".into()));
+        candidates.push(("konsole".into(), "--workdir".into()));
+        candidates.push(("xfce4-terminal".into(), format!("--working-directory={}", target.to_string_lossy())));
+        candidates.push(("alacritty".into(), "--working-directory".into()));
+        candidates.push(("kitty".into(), format!("--directory={}", target.to_string_lossy())));
+        candidates.push(("xterm".into(), String::new()));
+
+        let mut last_error = String::new();
+        for (program, flag) in candidates {
+            let mut cmd = Command::new(&program);
+            cmd.current_dir(&target);
+            if !flag.is_empty() {
+                if flag.starts_with("--working-directory=") || flag.starts_with("--directory=") {
+                    cmd.arg(&flag);
+                } else {
+                    cmd.arg(&flag).arg(&target);
+                }
+            }
+            match cmd.output() {
+                Ok(out) if out.status.success() => {
+                    return CommandResult {
+                        ok: true,
+                        code: 0,
+                        stdout: String::new(),
+                        stderr: String::new(),
+                    };
+                }
+                Ok(out) => {
+                    last_error = String::from_utf8_lossy(&out.stderr).to_string();
+                }
+                Err(err) => {
+                    last_error = err.to_string();
+                }
+            }
+        }
+        return CommandResult {
+            ok: false,
+            code: -1,
+            stdout: String::new(),
+            stderr: if last_error.is_empty() {
+                "没有找到可用终端；安装 gnome-terminal、konsole、xterm 或设置 $TERMINAL".into()
+            } else {
+                last_error
+            },
+        };
+    }
+}
+
+#[tauri::command]
+
 fn git_push(root: String) -> CommandResult {
     let path = Path::new(&root);
     if !path.is_dir() {
@@ -2051,7 +2154,8 @@ pub fn run() {
             fs_rename_entry,
             fs_delete_entry,
             fs_delete_entry_permanent,
-            fs_copy_entry
+            fs_copy_entry,
+            open_terminal
         ])
         .run(tauri::generate_context!())
         .expect("error while running Gits");
