@@ -27,6 +27,24 @@ function statusClass(status: ChangeEntry['status']): string {
   return 'st-mod';
 }
 
+// 聚合圆点严重度：冲突/删除 > 修改/重命名 > 新增/未跟踪
+type AggKind = 'add' | 'mod' | 'del';
+
+function severityOf(entry: ChangeEntry): { level: number; kind: AggKind } {
+  if (entry.conflict || entry.status === 'D' || entry.status === 'C') return { level: 2, kind: 'del' };
+  if (entry.status === 'M' || entry.status === 'R') return { level: 1, kind: 'mod' };
+  return { level: 0, kind: 'add' };
+}
+
+function aggregateKind(entries: ChangeEntry[]): AggKind | null {
+  let best: { level: number; kind: AggKind } | null = null;
+  for (const entry of entries) {
+    const current = severityOf(entry);
+    if (!best || current.level > best.level) best = current;
+  }
+  return best ? best.kind : null;
+}
+
 function groupChanges(entries: ChangeEntry[]) {
   return {
     conflict: entries.filter((entry) => entry.conflict),
@@ -118,6 +136,14 @@ function TreeLevel({
   const changeFor = (path: string): ChangeEntry | undefined =>
     changes.find((entry) => entry.path === path || entry.origPath === path);
 
+  // 目录子树内的全部改动（含各层后代），用于向祖先目录冒泡聚合
+  const childChangesOf = (dir: string): ChangeEntry[] => {
+    const prefix = dir ? `${dir}/` : '';
+    return changes.filter(
+      (entry) => entry.path.startsWith(prefix) || (entry.origPath ?? '').startsWith(prefix),
+    );
+  };
+
   return (
     <>
       {entries.map((entry) => {
@@ -125,6 +151,9 @@ function TreeLevel({
         if (entryIgnored && !showIgnored) return null;
         const isOpen = !!expanded[entry.path];
         const change = changeFor(entry.path);
+        const kids = entry.isDir ? childChangesOf(entry.path) : [];
+        const agg = entry.isDir ? aggregateKind(kids) : null;
+        const kind = change ? severityOf(change).kind : agg;
 
         return (
           <Fragment key={entry.path}>
@@ -173,8 +202,12 @@ function TreeLevel({
                   <Icon name="file" size={15} />
                 </span>
               )}
-              <span className="tree-name">{entry.name}</span>
-              {change && <span className={`tree-status ${statusClass(change.status)}`}>{change.status}</span>}
+              <span className={`tree-name ${kind ? `tree-name-${kind}` : ''}`}>{entry.name}</span>
+              {change ? (
+                <span className={`tree-status ${statusClass(change.status)}`}>{change.status}</span>
+              ) : (
+                agg && <span className={`tree-dot tree-dot-${agg}`} title={`${kids.length} 项改动`} />
+              )}
               {!entryIgnored && (
                 <span className="tree-row-acts">
                   {entry.isDir && (

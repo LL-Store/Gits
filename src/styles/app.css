@@ -552,7 +552,10 @@ body.resizing-v * { user-select: none; }
 .tree-act { width: 20px; height: 20px; display: inline-flex; align-items: center; justify-content: center; border-radius: 3px; color: var(--text-3); }
 .tree-act:hover { background: var(--bg-active); color: var(--text); }
 .tree-row:hover { background: var(--bg-hover); color: var(--text); }
-.tree-row.selected { background: var(--bg-active-row); color: var(--text); }
+.tree-row.selected {
+  background: var(--accent-weak); color: var(--text);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
 .tree-row.ignored { color: var(--text-3); opacity: .55; }
 .tree-row .chev { width: 18px; flex: none; display: inline-flex; align-items: center; justify-content: center; color: var(--text-3); transition: transform .12s; }
 .tree-row .chev.hidden { visibility: hidden; }
@@ -571,6 +574,13 @@ body.resizing-v * { user-select: none; }
 .tree-status.st-add { color: var(--add); }
 .tree-status.st-del { color: var(--del); }
 .tree-status.st-con { color: var(--del); }
+.tree-dot { width: 6px; height: 6px; border-radius: 50%; margin-left: auto; flex: none; }
+.tree-dot-add { background: var(--add); }
+.tree-dot-mod { background: var(--mod); }
+.tree-dot-del { background: var(--del); }
+.tree-row .tree-name-add { color: var(--add); }
+.tree-row .tree-name-mod { color: var(--mod); }
+.tree-row .tree-name-del { color: var(--del); }
 .tree-loading { padding: 3px 10px 5px 20px; font-size: var(--fs-2xs); color: var(--text-3); }
 .changes-section { padding-bottom: 8px; }
 .loading-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); animation: pulse 1s infinite; }
