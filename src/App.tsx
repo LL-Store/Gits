@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { DiffView } from '@/components/DiffView';
 import { EditorArea } from '@/components/EditorArea';
+import { BranchView } from '@/components/BranchView';
 import { HistoryView } from '@/components/HistoryView';
 import { Icon } from '@/components/Icon';
 import { IssuePanel } from '@/components/IssuePanel';
@@ -9,12 +10,13 @@ import { OperationLogPanel } from '@/components/OperationLogPanel';
 import { Overview } from '@/components/Overview';
 import { Rail } from '@/components/Rail';
 import { Sidebar } from '@/components/Sidebar';
-import { HistorySidebar } from '@/components/SidePanels';
+import { BranchSidebar, HistorySidebar } from '@/components/SidePanels';
 import { Splitter } from '@/components/Splitter';
 import { StatusBar } from '@/components/StatusBar';
 import { TitleBar } from '@/components/TitleBar';
 import { Welcome } from '@/components/Welcome';
 import { applyTheme } from '@/lib/theme';
+import { useEditorStore } from '@/stores/editor';
 import { useRepoStore } from '@/stores/repo';
 import { useSettingsStore } from '@/stores/settings';
 import { useUiStore } from '@/stores/ui';
@@ -43,11 +45,22 @@ function WorkspaceMain() {
   return <EditorArea fallback={<Overview />} />;
 }
 
+function GraphMain() {
+  const openGraph = useEditorStore((state) => state.openGraph);
+  useEffect(() => {
+    openGraph();
+  }, [openGraph]);
+  return <EditorArea fallback={<BranchView />} />;
+}
+
 function ViewMain() {
   const view = useUiStore((state) => state.view);
 
   switch (view) {
     case 'graph':
+      return <GraphMain />;
+    case 'branch':
+      return <BranchView />;
     case 'history':
       return <HistoryView />;
     default:
@@ -59,6 +72,8 @@ function ShellSidebar() {
   const view = useUiStore((state) => state.view);
   switch (view) {
     case 'graph':
+    case 'branch':
+      return <BranchSidebar />;
     case 'history':
       return <HistorySidebar />;
     default:

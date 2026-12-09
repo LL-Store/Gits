@@ -253,6 +253,179 @@ fn make_entry(
 
 #[tauri::command]
 
+struct ConflictSides {
+    ours: String,
+    base: String,
+    theirs: String,
+    working: String,
+    binary: bool,
+    too_large: bool,
+    error: Option<String>,
+}
+
+
+fn invalid_repo_path(path: &str) -> bool {
+    path.is_empty()
+        || path.starts_with('/')
+        || path.starts_with(".git/")
+        || path == ".git"
+        || path.split('/').any(|part| part == "..")
+}
+
+
+fn truncate_text(value: &str) -> (String, bool) {
+    const LIMIT: usize = 300_000;
+    if value.len() <= LIMIT {
+        return (value.to_string(), false);
+    }
+    let mut cut = LIMIT;
+    while cut > 0 && !value.is_char_boundary(cut) {
+        cut -= 1;
+    }
+    (value[..cut].to_string(), true)
+}
+
+#[tauri::command]
+
+fn git_conflict_sides(root: String, path: String) -> ConflictSides {
+    let root_path = PathBuf::from(&root);
+    let path = path.trim();
+    if invalid_repo_path(path) {
+        return ConflictSides { error: Some("冲突文件路径不合法".into()), ..ConflictSides::default() };
+    }
+    let show_stage = |stage: u8| {
+        let rev = format!(":{}:{}", stage, path);
+        let out = git_in(&root_path, &["show", rev.as_str()]);
+        (out.stdout, out.ok)
+    };
+    let (mut ours, ours_ok) = show_stage(2);
+    let (mut base, base_ok) = show_stage(1);
+    let (mut theirs, theirs_ok) = show_stage(3);
+    if !ours_ok && !theirs_ok && !base_ok {
+        return ConflictSides { error: Some("这个文件没有可读取的冲突阶段".into()), ..ConflictSides::default() };
+    }
+    if !ours_ok { ours = "（这个版本没有此文件）".into(); }
+    if !base_ok { base = "（没有共同祖先版本）".into(); }
+    if !theirs_ok { theirs = "（这个版本没有此文件）".into(); }
+    let (working, binary, read_error) = match fs::read(root_path.join(path)) {
+        Ok(bytes) => {
+            let binary = bytes.iter().take(8192).any(|byte| *byte == 0);
+            (String::from_utf8_lossy(&bytes).to_string(), binary, None)
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            ("（这个文件在工作区已被删除）".to_string(), false, None)
+        }
+        Err(error) => (String::new(), false, Some(error.to_string())),
+    };
+    let (ours, ours_cut) = truncate_text(&ours);
+    let (base, base_cut) = truncate_text(&base);
+    let (theirs, theirs_cut) = truncate_text(&theirs);
+    let (working, working_cut) = truncate_text(&working);
+    ConflictSides {
+        ours,
+        base,
+        theirs,
+        working,
+        binary,
+        too_large: ours_cut || base_cut || theirs_cut || working_cut,
+        error: read_error,
+    }
+}
+
+#[tauri::command]
+
+fn git_resolve_conflict(root: String, path: String, side: String) -> CommandResult {
+    let root_path = PathBuf::from(&root);
+    let path = path.trim();
+    if invalid_repo_path(path) {
+        return CommandResult {
+            ok: false,
+            code: 1,
+            stdout: String::new(),
+            stderr: "冲突文件路径不合法".into(),
+        };
+    }
+    let side = side.trim();
+    if side != "ours" && side != "theirs" {
+        return CommandResult {
+            ok: false,
+            code: 1,
+            stdout: String::new(),
+            stderr: "只能选择当前版本或对方版本".into(),
+        };
+    }
+    let side_arg = format!("--{}", side);
+    let checkout = git_in(&root_path, &["checkout", side_arg.as_str(), "--", path]);
+    if !checkout.ok {
+        return checkout;
+    }
+    git_in(&root_path, &["add", "--", path])
+}
+
+#[tauri::command]
+
+fn git_operation_continue(root: String) -> CommandResult {
+    let root_path = PathBuf::from(&root);
+    let state = git_sync_state(root.clone());
+    if !state.conflicts.is_empty() {
+        return CommandResult {
+            ok: false,
+            code: 1,
+            stdout: String::new(),
+            stderr: format!("还有 {} 个文件未解决冲突", state.conflicts.len()),
+        };
+    }
+    match state.operation.as_str() {
+        "merge" => git_in(&root_path, &["commit", "--no-edit"]),
+        "rebase" => git_in(&root_path, &["-c", "core.editor=true", "rebase", "--continue"]),
+        "cherry-pick" => git_in(&root_path, &["-c", "core.editor=true", "cherry-pick", "--continue"]),
+        "revert" => git_in(&root_path, &["-c", "core.editor=true", "revert", "--continue"]),
+        _ => CommandResult {
+            ok: false,
+            code: 1,
+            stdout: String::new(),
+            stderr: "当前没有正在进行的合并或变基".into(),
+        },
+    }
+}
+
+#[tauri::command]
+
+fn git_operation_abort(root: String) -> CommandResult {
+    let root_path = PathBuf::from(&root);
+    let state = git_sync_state(root.clone());
+    let op = match state.operation.as_str() {
+        "merge" => "merge",
+        "rebase" => "rebase",
+        "cherry-pick" => "cherry-pick",
+        "revert" => "revert",
+        _ => {
+            return CommandResult {
+                ok: false,
+                code: 1,
+                stdout: String::new(),
+                stderr: "当前没有正在进行的合并或变基".into(),
+            }
+        }
+    };
+    git_in(&root_path, &[op, "--abort"])
+}
+
+#[tauri::command]
+
+fn git_rebase(root: String, upstream: String) -> CommandResult {
+    let path = Path::new(&root);
+    if !path.is_dir() {
+        return CommandResult { ok: false, code: -1, stdout: String::new(), stderr: "仓库目录不存在".into() };
+    }
+    if upstream.trim().is_empty() {
+        return CommandResult { ok: false, code: -1, stdout: String::new(), stderr: "变基目标不能为空".into() };
+    }
+    git_in(path, &["-c", "core.editor=true", "rebase", upstream.as_str()])
+}
+
+#[tauri::command]
+
 fn git_stage(root: String, paths: Vec<String>) -> CommandResult {
     let path = Path::new(&root);
     if !path.is_dir() {
@@ -821,6 +994,222 @@ fn git_file_at_rev(root: String, path: String, rev: String) -> CommandResult {
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
 
+struct BranchEntry {
+    name: String,
+    full_name: String,
+    kind: String,
+    current: bool,
+    upstream: String,
+}
+
+#[tauri::command]
+
+fn git_branches(root: String) -> Vec<BranchEntry> {
+    let root_path = PathBuf::from(&root);
+    let out = git_in(
+        &root_path,
+        &[
+            "for-each-ref",
+            "--format=%(refname:short)%09%(refname)%09%(HEAD)%09%(upstream:short)",
+            "refs/heads",
+            "refs/remotes",
+        ],
+    );
+    if !out.ok {
+        return Vec::new();
+    }
+
+    let mut branches = Vec::new();
+    for line in out.stdout.lines() {
+        let fields: Vec<&str> = line.split('\t').collect();
+        if fields.len() < 4 {
+            continue;
+        }
+        let name = fields[0].to_string();
+        if name.ends_with("/HEAD") {
+            continue;
+        }
+        let full_name = fields[1].to_string();
+        let kind = if full_name.starts_with("refs/remotes/") {
+            "remote"
+        } else {
+            "local"
+        };
+        branches.push(BranchEntry {
+            name,
+            full_name,
+            kind: kind.into(),
+            current: fields[2].trim() == "*",
+            upstream: fields[3].to_string(),
+        });
+    }
+    branches
+}
+
+#[tauri::command]
+
+fn git_switch_branch(root: String, name: String) -> CommandResult {
+    git_in(&PathBuf::from(root), &["switch", &name])
+}
+
+#[tauri::command]
+
+fn git_create_branch(root: String, name: String, start: String, checkout: bool) -> CommandResult {
+    let name = name.trim();
+    if name.is_empty() {
+        return CommandResult {
+            ok: false,
+            code: 1,
+            stdout: String::new(),
+            stderr: "分支名不能为空".into(),
+        };
+    }
+    let start = start.trim();
+    let mut args: Vec<String> = if checkout {
+        vec!["switch".into(), "-c".into(), name.into()]
+    } else {
+        vec!["branch".into(), name.into()]
+    };
+    if !start.is_empty() {
+        args.push(start.into());
+    }
+    git_in(&PathBuf::from(root), &args)
+}
+
+#[tauri::command]
+
+fn git_rename_branch(root: String, old_name: String, new_name: String) -> CommandResult {
+    let old_name = old_name.trim();
+    let new_name = new_name.trim();
+    if old_name.is_empty() || new_name.is_empty() {
+        return CommandResult {
+            ok: false,
+            code: 1,
+            stdout: String::new(),
+            stderr: "原分支名和新分支名都不能为空".into(),
+        };
+    }
+    git_in(
+        &PathBuf::from(root),
+        &["branch", "-m", old_name, new_name],
+    )
+}
+
+#[tauri::command]
+
+fn git_delete_branch(root: String, name: String, force: bool) -> CommandResult {
+    git_in(
+        &PathBuf::from(root),
+        &["branch", if force { "-D" } else { "-d" }, name.as_str()],
+    )
+}
+
+#[tauri::command]
+
+fn git_merge_branch(root: String, name: String) -> CommandResult {
+    let root_path = PathBuf::from(root);
+    let name = name.trim();
+    if name.is_empty() {
+        return CommandResult {
+            ok: false,
+            code: 1,
+            stdout: String::new(),
+            stderr: "分支名不能为空".into(),
+        };
+    }
+    let status = git_in(&root_path, &["status", "--porcelain"]);
+    if !status.ok {
+        return CommandResult {
+            ok: false,
+            code: status.code,
+            stdout: status.stdout,
+            stderr: status.stderr,
+        };
+    }
+    if !status.stdout.trim().is_empty() {
+        return CommandResult {
+            ok: false,
+            code: 1,
+            stdout: String::new(),
+            stderr: "工作区有未提交更改，请先提交或暂存后再合并".into(),
+        };
+    }
+    let current = git_in(&root_path, &["rev-parse", "--abbrev-ref", "HEAD"]);
+    if !current.ok {
+        return CommandResult {
+            ok: false,
+            code: current.code,
+            stdout: current.stdout,
+            stderr: current.stderr,
+        };
+    }
+    if current.stdout.trim() == name {
+        return CommandResult {
+            ok: false,
+            code: 1,
+            stdout: String::new(),
+            stderr: "不能把分支合并到它自己".into(),
+        };
+    }
+    git_in(&root_path, &["merge", "--no-edit", "--", name])
+}
+
+#[tauri::command]
+
+fn git_push_branch(
+    root: String,
+    remote: String,
+    source: String,
+    target: String,
+    set_upstream: bool,
+) -> CommandResult {
+    let remote = remote.trim();
+    let source = source.trim();
+    let target = target.trim();
+    if remote.is_empty() || source.is_empty() || target.is_empty() {
+        return CommandResult {
+            ok: false,
+            code: 1,
+            stdout: String::new(),
+            stderr: "远程名、源分支和目标分支都不能为空".into(),
+        };
+    }
+    let refspec = if source == target {
+        source.to_string()
+    } else {
+        format!("{}:refs/heads/{}", source, target)
+    };
+    let mut args: Vec<String> = vec!["push".into()];
+    if set_upstream {
+        args.push("--set-upstream".into());
+    }
+    args.push(remote.into());
+    args.push(refspec);
+    git_in(&PathBuf::from(root), &args)
+}
+
+#[tauri::command]
+
+fn git_delete_remote_branch(root: String, remote: String, name: String) -> CommandResult {
+    let remote = remote.trim();
+    let name = name.trim();
+    if remote.is_empty() || name.is_empty() {
+        return CommandResult {
+            ok: false,
+            code: 1,
+            stdout: String::new(),
+            stderr: "远程名和分支名都不能为空".into(),
+        };
+    }
+    git_in(
+        &PathBuf::from(root),
+        &["push", remote, "--delete", name],
+    )
+}
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+
 struct GitCommit {
     hash: String,
     parents: Vec<String>,
@@ -1085,7 +1474,20 @@ pub fn run() {
             git_diff,
             git_file_at_rev,
             git_log,
-            git_commit_detail
+            git_commit_detail,
+            git_branches,
+            git_switch_branch,
+            git_create_branch,
+            git_rename_branch,
+            git_delete_branch,
+            git_merge_branch,
+            git_rebase,
+            git_push_branch,
+            git_delete_remote_branch,
+            git_conflict_sides,
+            git_resolve_conflict,
+            git_operation_continue,
+            git_operation_abort
         ])
         .run(tauri::generate_context!())
         .expect("error while running Gits");

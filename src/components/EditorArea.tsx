@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { BranchView } from '@/components/BranchView';
 import { ContextMenu, type ContextMenuState } from '@/components/ContextMenu';
 import { openDetachedWindow } from '@/lib/api';
 import { revealInFinder } from '@/lib/file-actions';
@@ -160,7 +161,7 @@ export function EditorArea({ fallback }: { fallback?: ReactNode }) {
         {tabs.map((tab) =>
           tab.kind === 'graph' ? (
             <div key={tab.id} className={`editor-pane-wrap ${tab.id === active?.id ? 'on' : ''}`}>
-              {fallback}
+              <BranchView />
             </div>
           ) : (
             <div key={tab.id} className={`editor-pane-wrap ${tab.id === active?.id ? 'on' : ''}`}>
