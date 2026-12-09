@@ -1067,6 +1067,21 @@ fn safe_join(root: &Path, rel: &str) -> Result<PathBuf, String> {
     Ok(root.join(rel))
 }
 
+#[derive(Serialize, Default, Clone)]
+#[serde(rename_all = "camelCase")]
+struct PathKind {
+    exists: bool,
+    is_dir: bool,
+}
+
+#[tauri::command]
+fn path_kind(path: String) -> PathKind {
+    match fs::metadata(PathBuf::from(&path)) {
+        Ok(meta) => PathKind { exists: true, is_dir: meta.is_dir() },
+        Err(_) => PathKind { exists: false, is_dir: false },
+    }
+}
+
 #[tauri::command]
 fn list_dir(root: String, rel: String) -> Result<Vec<DirEntryData>, String> {
     let root_path = PathBuf::from(&root).canonicalize().map_err(|e| e.to_string())?;
@@ -2543,6 +2558,7 @@ pub fn run() {
             git_commit,
             git_identity,
             list_dir,
+            path_kind,
             list_files,
             search_text,
             read_file,

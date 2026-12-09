@@ -6,6 +6,7 @@ const SETTINGS_SECTIONS = [
   { id: 'settings-appearance', label: '外观' },
   { id: 'settings-editor', label: '编辑器' },
   { id: 'settings-sync', label: 'Git 同步' },
+  { id: 'settings-identity', label: '提交身份' },
   { id: 'settings-worktree', label: '工作区' },
   { id: 'settings-danger', label: '安全策略' },
   { id: 'settings-about', label: '关于 Gits' },
@@ -18,8 +19,7 @@ function jump(id: string) {
 
 export function SettingsNav() {
   return (
-    <aside className="side settings-nav">
-      <div className="side-head"><span>设置分组</span></div>
+    <aside className="side settings-nav settings-nav-list">
       <div className="side-scroll">
         {SETTINGS_SECTIONS.map((section) => (
           <button key={section.id} className="side-nav-row" onClick={() => jump(section.id)}>

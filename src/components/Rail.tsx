@@ -43,7 +43,7 @@ export function Rail() {
       <button className="rail-btn" data-tip="命令手册" aria-label="命令手册" onClick={() => openInfo('manual')}>
         <Icon name="book" size={24} />
       </button>
-      <button className="rail-btn" data-tip="偏好设置" aria-label="偏好设置" onClick={openSettings}>
+      <button className="rail-btn" data-tip="设置" aria-label="设置" onClick={() => openSettings()}>
         <Icon name="settings" size={24} />
       </button>
     </nav>

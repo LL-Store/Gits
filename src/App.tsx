@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { getCurrentWindow } from '@tauri-apps/api/window';
+import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { CommandPalette } from '@/components/CommandPalette';
 import { DetachedFileWindow } from '@/components/DetachedFileWindow';
 import { EditableContextMenu } from '@/components/EditableContextMenu';
@@ -27,7 +28,7 @@ import { SyncBanner } from '@/components/SyncBanner';
 import { HistoryView } from '@/components/HistoryView';
 import { RemoteView, TagView } from '@/components/StaticViews';import { TitleBar } from '@/components/TitleBar';
 import { Welcome } from '@/components/Welcome';
-import { getWindowContext, isTauri } from '@/lib/api';
+import { getWindowContext, isTauri, openDetachedWindow, pathKind } from '@/lib/api';
 import { startWorkspaceWatch } from '@/lib/fs-watch';
 import { applyTheme } from '@/lib/theme';
 import { useEditorStore } from '@/stores/editor';
@@ -141,6 +142,7 @@ export function App() {
   const closingRef = useRef(false);
   const windowKind = useMemo(detachedWindowKind, []);
   const [windowReady, setWindowReady] = useState(!windowKind || !isTauri());
+  const [dragging, setDragging] = useState(false);
   const bootstrap = useRepoStore((state) => state.bootstrap);
   const workspace = useRepoStore((state) => state.workspace);
   const theme = useSettingsStore((state) => state.theme);
@@ -185,6 +187,44 @@ export function App() {
       }
     })();
   }, [bootstrap, setView, openSettings, windowKind]);
+
+  // 拖拽打开：仅主窗口响应。含文件夹 → 替换工作区；纯文件 → 开单文件窗口。
+  useEffect(() => {
+    if (windowKind || !isTauri()) return;
+    const handleDrop = async (paths: string[]) => {
+      if (!paths.length) return;
+      let dir: string | null = null;
+      let firstFile: string | null = null;
+      for (const p of paths) {
+        const kind = await pathKind(p);
+        if (!kind.exists) continue;
+        if (kind.isDir) { dir = p; break; }
+        if (!firstFile) firstFile = p;
+      }
+      if (dir) {
+        await useRepoStore.getState().openWorkspace(dir);
+      } else if (firstFile) {
+        const norm = firstFile.replace(/\\/g, '/');
+        const idx = norm.lastIndexOf('/');
+        const parent = idx >= 0 ? norm.slice(0, idx) : '.';
+        const name = idx >= 0 ? norm.slice(idx + 1) : norm;
+        await openDetachedWindow('file', parent, name);
+      }
+    };
+    let unlisten: (() => void) | undefined;
+    void getCurrentWebview()
+      .onDragDropEvent((event) => {
+        const { type } = event.payload;
+        if (type === 'enter' || type === 'over') setDragging(true);
+        else if (type === 'leave') setDragging(false);
+        else {
+          setDragging(false);
+          void handleDrop(event.payload.paths ?? []);
+        }
+      })
+      .then((fn) => { unlisten = fn; });
+    return () => { unlisten?.(); };
+  }, [windowKind]);
 
   // 监听工作区目录：外部复制/删除/修改文件后自动刷新，不用手动点刷新
   const watchedRoot = useRepoStore((state) => state.workspace?.root ?? '');
@@ -439,6 +479,14 @@ export function App() {
       )}
       <IssuePanel />
       {toast && <div className={`toast ${toast.tone}`}><Icon name={toast.tone === 'ok' ? 'check' : toast.tone === 'fail' ? 'x' : 'info'} size={14} />{toast.text}</div>}
+      {dragging && (
+        <div className="drop-overlay">
+          <div className="drop-overlay-card">
+            <Icon name="folderOpen" size={22} />
+            <span>松开以打开</span>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

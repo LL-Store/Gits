@@ -8,6 +8,11 @@ export interface ConfirmOption {
   defaultChecked?: boolean;
 }
 
+export interface ConfirmSecondary {
+  label: string;
+  onSelect: (checked: string[]) => void | Promise<void>;
+}
+
 export interface ConfirmState {
   title: string;
   message: string;
@@ -16,6 +21,8 @@ export interface ConfirmState {
   icon?: string;
   /** 需要用户在弹框里勾选处理范围时使用；一项都不勾选时确认按钮不可用。 */
   options?: ConfirmOption[];
+  /** 左侧次要动作；存在时隐藏默认“取消”，主确认按钮保留在右侧。 */
+  secondary?: ConfirmSecondary;
   onConfirm: (checked: string[]) => void | Promise<void>;
 }
 
@@ -27,6 +34,7 @@ interface Props {
 
 export function ConfirmDialog({ state, busy = false, onCancel }: Props) {
   const [checked, setChecked] = useState<string[]>([]);
+  const secondary = state.secondary;
 
   useEffect(() => {
     setChecked((state.options ?? []).filter((item) => item.defaultChecked).map((item) => item.id));
@@ -83,9 +91,20 @@ export function ConfirmDialog({ state, busy = false, onCancel }: Props) {
           </div>
         )}
         <div className="dialog-actions">
-          <button type="button" className="btn btn-sm" onClick={onCancel} disabled={busy}>
-            取消
-          </button>
+          {secondary ? (
+            <button
+              type="button"
+              className="btn btn-sm"
+              disabled={busy}
+              onClick={() => void secondary.onSelect(checked)}
+            >
+              {secondary.label}
+            </button>
+          ) : (
+            <button type="button" className="btn btn-sm" onClick={onCancel} disabled={busy}>
+              取消
+            </button>
+          )}
           <button
             type="button"
             className={`btn btn-sm ${state.danger ? 'btn-danger' : 'btn-primary'}`}

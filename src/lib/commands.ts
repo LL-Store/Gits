@@ -1,6 +1,5 @@
-import { openDetachedWindow, openFolderDialog } from '@/lib/api';
+import { openDetachedWindow, openFileDialog, openFolderDialog } from '@/lib/api';
 import { openWorkspaceTerminal } from '@/lib/terminal';
-import { revealInFinder } from '@/lib/file-actions';
 import { useNewEntryStore } from '@/stores/new-entry';
 import { useSyncStore } from '@/stores/sync';
 import { isAuthFailure } from '@/lib/remote-errors';
@@ -37,7 +36,7 @@ function openGraph(): void {
 export const COMMANDS: AppCommand[] = [
   {
     id: 'file.openFolder',
-    title: '打开仓库…',
+    title: '打开文件夹…',
     menu: '文件',
     keys: '⌘O',
     run: async () => {
@@ -81,7 +80,7 @@ export const COMMANDS: AppCommand[] = [
     run: async () => {
       const workspace = useRepoStore.getState().workspace;
       if (!workspace) {
-        useUiStore.getState().showToast('先打开一个仓库', 'info');
+        useUiStore.getState().showToast('先打开一个文件夹', 'info');
         return;
       }
       try {
@@ -92,63 +91,35 @@ export const COMMANDS: AppCommand[] = [
     },
   },
   {
-    id: 'file.currentFileWindow',
-    title: '当前文件在新窗口打开',
+    id: 'file.openFolderWindow',
+    title: '新窗口打开文件夹',
     menu: '文件',
-    detail: '适合对照修改，或把文件放到另一块屏幕',
     run: async () => {
-      const editor = useEditorStore.getState();
-      const tab = editor.tabs.find((item) => item.id === editor.activeId && item.kind === 'file');
-      if (!tab) {
-        useUiStore.getState().showToast('先打开一个文件', 'info');
-        return;
-      }
+      const path = await openFolderDialog();
+      if (!path) return;
       try {
-        await openDetachedWindow('file', tab.root, tab.path);
+        await openDetachedWindow('workspace', path);
       } catch (error) {
-        useUiStore.getState().showToast(`无法打开文件窗口：${error instanceof Error ? error.message : String(error)}`, 'fail');
+        useUiStore.getState().showToast(`新建窗口失败：${error instanceof Error ? error.message : String(error)}`, 'fail');
       }
     },
   },
   {
-    id: 'file.reveal',
-    title: '在 Finder 中显示当前文件',
+    id: 'file.openFileWindow',
+    title: '新窗口打开文件…',
     menu: '文件',
-    run: () => {
-      const editor = useEditorStore.getState();
-      const tab = editor.tabs.find((item) => item.id === editor.activeId && item.kind === 'file');
-      if (!tab) {
-        useUiStore.getState().showToast('先打开一个文件', 'info');
-        return;
-      }
-      void revealInFinder(tab.root, tab.path);
-    },
-  },
-  {
-    id: 'file.save',
-    title: '保存当前文件',
-    menu: '文件',
-    keys: '⌘S',
     run: async () => {
-      await useEditorStore.getState().save();
-    },
-  },
-  {
-    id: 'file.quickOpen',
-    title: '快速打开文件…',
-    menu: '文件',
-    keys: '⌘P',
-    detail: '按文件名或路径搜索当前工作区',
-    run: () => useUiStore.getState().setQuickOpen(true),
-  },
-  {
-    id: 'file.closeTab',
-    title: '关闭当前标签',
-    menu: '文件',
-    keys: '⌘W',
-    run: () => {
-      const activeId = useEditorStore.getState().activeId;
-      if (activeId) useEditorStore.getState().closeTab(activeId);
+      const path = await openFileDialog();
+      if (!path) return;
+      const sep = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'));
+      let root = sep > 0 ? path.slice(0, sep) : '/';
+      if (/^[A-Za-z]:$/.test(root)) root += '\\';
+      const name = path.slice(sep + 1);
+      try {
+        await openDetachedWindow('file', root, name);
+      } catch (error) {
+        useUiStore.getState().showToast(`打开文件窗口失败：${error instanceof Error ? error.message : String(error)}`, 'fail');
+      }
     },
   },
   {
@@ -160,7 +131,7 @@ export const COMMANDS: AppCommand[] = [
   },
   {
     id: 'file.settings',
-    title: '偏好设置…',
+    title: '设置',
     menu: '文件',
     keys: '⌘,',
     run: () => useUiStore.getState().openSettings(),
@@ -292,7 +263,7 @@ export const COMMANDS: AppCommand[] = [
     detail: 'git fetch --all --prune',
     run: async () => {
       if (!useRepoStore.getState().workspace) {
-        useUiStore.getState().showToast('先打开一个仓库', 'info');
+        useUiStore.getState().showToast('先打开一个文件夹', 'info');
         return;
       }
       await useSyncStore.getState().fetchRemote();
@@ -305,7 +276,7 @@ export const COMMANDS: AppCommand[] = [
     detail: '按设置快进、变基或合并；分叉时询问',
     run: async () => {
       if (!useRepoStore.getState().workspace) {
-        useUiStore.getState().showToast('先打开一个仓库', 'info');
+        useUiStore.getState().showToast('先打开一个文件夹', 'info');
         return;
       }
       await useSyncStore.getState().pull();
@@ -318,7 +289,7 @@ export const COMMANDS: AppCommand[] = [
     detail: '推送当前分支到上游',
     run: async () => {
       if (!useRepoStore.getState().workspace) {
-        useUiStore.getState().showToast('先打开一个仓库', 'info');
+        useUiStore.getState().showToast('先打开一个文件夹', 'info');
         return;
       }
       await useSyncStore.getState().push();
@@ -331,7 +302,7 @@ export const COMMANDS: AppCommand[] = [
     detail: '面向日常的同步：抓取 + 拉取 + 有本地提交则推送',
     run: async () => {
       if (!useRepoStore.getState().workspace) {
-        useUiStore.getState().showToast('先打开一个仓库', 'info');
+        useUiStore.getState().showToast('先打开一个文件夹', 'info');
         return;
       }
       await useSyncStore.getState().sync();

@@ -135,7 +135,7 @@ export function TagView() {
         {!tags.length && !loading && (
           <div className="empty-main">
             <Icon name="tag" size={30} />
-            <b>{workspace ? '还没有标签' : '先打开一个仓库'}</b>
+            <b>{workspace ? '还没有标签' : '先打开一个文件夹'}</b>
             <p>在版本图的提交节点上右键“打标签”，即可创建指向该提交的标签。</p>
           </div>
         )}
@@ -256,8 +256,8 @@ export function RemoteView() {
         {remotes.length === 0 && (
           <div className="empty-main">
             <Icon name="cloud" size={30} />
-            <b>{workspace ? '还没有 remote' : '先打开一个仓库'}</b>
-            <p>{workspace ? '先在终端执行 git remote add origin <url>，回到这里点刷新即可读取。' : '打开仓库后，这里会读取远程地址并提供同步操作。'}</p>
+            <b>{workspace ? '还没有 remote' : '先打开一个文件夹'}</b>
+            <p>{workspace ? '先在终端执行 git remote add origin <url>，回到这里点刷新即可读取。' : '打开文件夹后，这里会读取远程地址并提供同步操作。'}</p>
           </div>
         )}
         <div className="note">

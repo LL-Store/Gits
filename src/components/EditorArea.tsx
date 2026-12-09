@@ -84,9 +84,9 @@ export function EditorArea({ fallback }: { fallback?: ReactNode }) {
                 x: event.clientX,
                 y: event.clientY,
                 items: [
-                  { label: '关闭标签', icon: 'x', onSelect: () => closeTab(tab.id) },
-                  { label: '关闭其他标签', icon: 'x', onSelect: () => closeOthers() },
-                  { label: '关闭全部标签', icon: 'x', onSelect: () => closeAll() },
+                  { label: '关闭', icon: 'x', onSelect: () => closeTab(tab.id) },
+                  { label: '关闭其他', icon: 'x', onSelect: () => closeOthers() },
+                  { label: '关闭全部', icon: 'x', onSelect: () => closeAll() },
                   ...(tab.kind === 'file'
                     ? [
                         {

@@ -5,6 +5,7 @@ import type {
   CommandResult,
   DirEntry,
   FileContent,
+  GitStatus,
   RemoteEntry,
   SyncState,
 } from '@/types';
@@ -146,10 +147,9 @@ export function setSessionPersistence(enabled: boolean): void {
   sessionPersistenceEnabled = enabled;
 }
 
-function persistSnapshot(state: Pick<RepoState, 'workspace' | 'recent'>): void {
+function persistSnapshot(state: Pick<RepoState, 'recent'>): void {
   if (!sessionPersistenceEnabled) return;
   void saveSession({
-    lastWorkspace: state.workspace?.path,
     lastView: useUiStore.getState().view,
     recent: state.recent,
   });
@@ -157,6 +157,91 @@ function persistSnapshot(state: Pick<RepoState, 'workspace' | 'recent'>): void {
 
 function push(record: Parameters<ReturnType<typeof useUiStore.getState>['pushCommand']>[0]): void {
   useUiStore.getState().pushCommand(record);
+}
+
+type RepoSet = (partial: Partial<RepoState>) => void;
+
+async function loadResolved(
+  get: () => RepoState,
+  set: RepoSet,
+  path: string,
+  mode: 'repo' | 'folder',
+  statusResult: GitStatus,
+  root: string,
+): Promise<void> {
+  useEditorStore.getState().reset();
+  set({ status: 'loading', file: null, diff: '', diffStaged: false, selection: null, selectedPath: null });
+
+  const isRepo = mode === 'repo' && statusResult.isRepo;
+
+  push({
+    command: `git -C "${path}" rev-parse --show-toplevel`,
+    note: '确认当前文件夹是不是 Git 仓库',
+    status: isRepo ? 'ok' : 'info',
+    detail: isRepo ? root : '不是 Git 仓库，按普通文件夹打开',
+  });
+
+  let rootEntries: DirEntry[];
+  try {
+    rootEntries = await listDir(root, '');
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    set({ status: 'error', workspace: null });
+    push({
+      command: `ls "${root}"`,
+      note: '读取文件夹内容',
+      status: 'fail',
+      detail: message,
+    });
+    useUiStore.getState().showToast(`无法打开文件夹：${message}`, 'fail');
+    return;
+  }
+
+  let branches: BranchEntry[] = [];
+  let remotes: RemoteEntry[] = [];
+  let syncState: SyncState | null = null;
+  if (isRepo) {
+    [branches, remotes, syncState] = await Promise.all([
+      gitBranches(root),
+      gitRemotes(root),
+      gitSyncState(root),
+    ]);
+    push({
+      command: 'git status --porcelain=v2 --branch -z',
+      note: '读取分支、ahead/behind 与工作区状态',
+      status: statusResult.error ? 'fail' : 'ok',
+      detail: statusResult.error,
+    });
+  }
+
+  const recent = [path, ...get().recent.filter((item) => item !== path)].slice(0, 10);
+  const workspace: Workspace = {
+    path,
+    root,
+    name: baseName(root),
+    isRepo,
+    branch: statusResult.branch,
+    hasUpstream: statusResult.hasUpstream,
+    compareRef: statusResult.compareRef,
+    ahead: statusResult.ahead,
+    behind: statusResult.behind,
+    entries: statusResult.entries,
+    branches,
+    remotes,
+    error: statusResult.error,
+  };
+
+  set({
+    status: 'ready',
+    workspace,
+    tree: { '': rootEntries },
+    loadingDirs: {},
+    expanded: { '': true },
+    recent,
+    syncState,
+  });
+  useUiStore.getState().setView('workspace');
+  persistSnapshot({ recent });
 }
 
 export const useRepoStore = create<RepoState>()((set, get) => ({
@@ -198,9 +283,7 @@ export const useRepoStore = create<RepoState>()((set, get) => ({
       return;
     }
 
-    if (restoreSession && session.lastWorkspace) {
-      await get().openWorkspace(session.lastWorkspace);
-    }
+    // 启动时不自动恢复上次打开的项目，停留在欢迎/空态；最近打开列表仍保留供手动进入。
   },
 
   openWorkspace: async (path) => {
@@ -226,86 +309,42 @@ export const useRepoStore = create<RepoState>()((set, get) => ({
       });
       return;
     }
-    useEditorStore.getState().reset();
-    set({ status: 'loading', file: null, diff: '', selection: null, selectedPath: null });
+
     const statusResult = await gitStatus(path);
-    const root = statusResult.root || path;
+    const repoRoot = statusResult.root || path;
+    const normalize = (value: string) => value.replace(/\/+$/, '');
+    const nestedRepo =
+      statusResult.isRepo && !!statusResult.root && normalize(statusResult.root) !== normalize(path);
 
-    push({
-      command: `git -C "${path}" rev-parse --show-toplevel`,
-      note: '确认当前文件夹是不是 Git 仓库',
-      status: statusResult.isRepo ? 'ok' : 'info',
-      detail: statusResult.isRepo ? root : '不是 Git 仓库，按普通文件夹打开',
-    });
-
-    let rootEntries: DirEntry[];
-    try {
-      rootEntries = await listDir(root, '');
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      set({ status: 'error', workspace: null });
-      push({
-        command: `ls "${root}"`,
-        note: '读取文件夹内容',
-        status: 'fail',
-        detail: message,
+    if (nestedRepo) {
+      useUiStore.getState().requestConfirm({
+        title: '选择打开方式',
+        message: '发现当前文件夹存在于一个仓库中，选择打开方式？',
+        confirmLabel: '仅打开当前文件夹',
+        secondary: {
+          label: '作为仓库打开',
+          onSelect: () => {
+            useUiStore.getState().closeConfirm();
+            void loadResolved(get, set, path, 'repo', statusResult, repoRoot);
+          },
+        },
+        onConfirm: () => {
+          useUiStore.getState().closeConfirm();
+          void loadResolved(get, set, path, 'folder', statusResult, path);
+        },
       });
-      useUiStore.getState().showToast(`无法打开文件夹：${message}`, 'fail');
       return;
     }
 
-    let branches: BranchEntry[] = [];
-    let remotes: RemoteEntry[] = [];
-    let syncState: SyncState | null = null;
-    if (statusResult.isRepo) {
-      [branches, remotes, syncState] = await Promise.all([
-        gitBranches(root),
-        gitRemotes(root),
-        gitSyncState(root),
-      ]);
-      push({
-        command: 'git status --porcelain=v2 --branch -z',
-        note: '读取分支、ahead/behind 与工作区状态',
-        status: statusResult.error ? 'fail' : 'ok',
-        detail: statusResult.error,
-      });
-    }
-
-    const recent = [path, ...get().recent.filter((item) => item !== path)].slice(0, 10);
-    const workspace: Workspace = {
-      path,
-      root,
-      name: baseName(root),
-      isRepo: statusResult.isRepo,
-      branch: statusResult.branch,
-      hasUpstream: statusResult.hasUpstream,
-      compareRef: statusResult.compareRef,
-      ahead: statusResult.ahead,
-      behind: statusResult.behind,
-      entries: statusResult.entries,
-      branches,
-      remotes,
-      error: statusResult.error,
-    };
-
-    set({
-      status: 'ready',
-      workspace,
-      tree: { '': rootEntries },
-      loadingDirs: {},
-      expanded: { '': true },
-      recent,
-      syncState,
-    });
-    useUiStore.getState().setView('workspace');
-    persistSnapshot({ workspace, recent });
+    const mode = statusResult.isRepo ? 'repo' : 'folder';
+    await loadResolved(get, set, path, mode, statusResult, repoRoot);
   },
 
   removeRecent: (path) => {
     const recent = get().recent.filter((item) => item !== path);
     if (recent.length === get().recent.length) return;
     set({ recent });
-    persistSnapshot({ workspace: get().workspace, recent });
+    persistSnapshot({ recent });
   },
 
   refresh: async (options) => {
@@ -1028,6 +1067,6 @@ export const useRepoStore = create<RepoState>()((set, get) => ({
       syncState: null,
     });
     useUiStore.getState().setView('workspace');
-    persistSnapshot({ workspace: null, recent: get().recent });
+    persistSnapshot({ recent: get().recent });
   },
 }));

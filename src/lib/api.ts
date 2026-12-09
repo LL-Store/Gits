@@ -481,6 +481,16 @@ export async function openFolderDialog(): Promise<string | null> {
   return typeof selected === 'string' ? selected : null;
 }
 
+export interface PathKindResult {
+  exists: boolean;
+  isDir: boolean;
+}
+
+export async function pathKind(path: string): Promise<PathKindResult> {
+  if (!isTauri()) return { exists: true, isDir: false };
+  return invoke<PathKindResult>('path_kind', { path });
+}
+
 export async function openFileDialog(): Promise<string | null> {
   if (!isTauri()) return `${DEMO_ROOT}/README.md`;
   const selected = await openDialog({
