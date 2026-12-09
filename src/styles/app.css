@@ -538,6 +538,16 @@ body.resizing-v * { user-select: none; }
   border: 1px solid var(--border); display: inline-flex; align-items: center; justify-content: center;
 }
 .section-head .icon-btn { width: 22px; height: 22px; }
+.scope-switch {
+  display: inline-flex; gap: 1px; padding: 1px;
+  border: 1px solid var(--border-soft); border-radius: 5px; background: var(--bg-field);
+}
+.scope-switch button {
+  height: 18px; padding: 0 8px; border: 0; background: transparent; border-radius: 4px;
+  color: var(--text-3); font-size: var(--fs-xs); cursor: pointer; white-space: nowrap;
+}
+.scope-switch button:hover { color: var(--text); }
+.scope-switch button.on { background: var(--accent-weak); color: var(--accent); }
 .tree { padding: 6px 4px 8px; }
 .tree-row {
   width: 100%; height: 26px; display: flex; align-items: center; gap: 3px;

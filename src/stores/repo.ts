@@ -49,6 +49,8 @@ import { useUiStore } from '@/stores/ui';
 export interface Workspace {
   path: string;
   root: string;
+  /** 浏览根相对仓库根的前缀；空表示仓库根视图 */
+  viewRel: string;
   name: string;
   isRepo: boolean;
   branch: string;
@@ -77,6 +79,7 @@ interface RepoState {
   recent: string[];
   gitVersionText: string;
   syncState: SyncState | null;
+  changeScope: 'subdir' | 'repo';
   bootstrap: (options?: { restoreSession?: boolean }) => Promise<void>;
   openWorkspace: (path: string) => Promise<void>;
   removeRecent: (path: string) => void;
@@ -112,6 +115,7 @@ interface RepoState {
   continueSync: () => Promise<CommandResult>;
   abortSync: () => Promise<CommandResult>;
   closeWorkspace: () => Promise<void>;
+  setChangeScope: (scope: 'subdir' | 'repo') => void;
 }
 
 function quoteArg(value: string): string {
@@ -130,6 +134,15 @@ function failResult(message: string): CommandResult {
 function baseName(path: string): string {
   const clean = path.replace(/\/+$/, '');
   return clean.split('/').filter(Boolean).pop() || clean || '根目录';
+}
+
+/** 计算 path 相对 root 的仓库内前缀；不在 root 之下或相等时返回空串 */
+function relativeRel(root: string, path: string): string {
+  const r = root.replace(/\/+$/, '');
+  const p = path.replace(/\/+$/, '');
+  if (r === p) return '';
+  if (p.length > r.length && p.startsWith(`${r}/`)) return p.slice(r.length + 1);
+  return '';
 }
 
 
@@ -165,14 +178,13 @@ async function loadResolved(
   get: () => RepoState,
   set: RepoSet,
   path: string,
-  mode: 'repo' | 'folder',
-  statusResult: GitStatus,
   root: string,
+  statusResult: GitStatus,
+  isRepo: boolean,
+  viewRel: string,
 ): Promise<void> {
   useEditorStore.getState().reset();
-  set({ status: 'loading', file: null, diff: '', diffStaged: false, selection: null, selectedPath: null });
-
-  const isRepo = mode === 'repo' && statusResult.isRepo;
+  set({ status: 'loading', file: null, diff: '', diffStaged: false, selection: null, selectedPath: null, changeScope: 'subdir' });
 
   push({
     command: `git -C "${path}" rev-parse --show-toplevel`,
@@ -183,7 +195,7 @@ async function loadResolved(
 
   let rootEntries: DirEntry[];
   try {
-    rootEntries = await listDir(root, '');
+    rootEntries = await listDir(root, viewRel);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     set({ status: 'error', workspace: null });
@@ -218,7 +230,8 @@ async function loadResolved(
   const workspace: Workspace = {
     path,
     root,
-    name: baseName(root),
+    viewRel,
+    name: baseName(viewRel || root),
     isRepo,
     branch: statusResult.branch,
     hasUpstream: statusResult.hasUpstream,
@@ -259,6 +272,7 @@ export const useRepoStore = create<RepoState>()((set, get) => ({
   recent: [],
   gitVersionText: '',
   syncState: null,
+  changeScope: 'subdir',
 
   bootstrap: async (options) => {
     const restoreSession = options?.restoreSession !== false;
@@ -312,32 +326,10 @@ export const useRepoStore = create<RepoState>()((set, get) => ({
 
     const statusResult = await gitStatus(path);
     const repoRoot = statusResult.root || path;
-    const normalize = (value: string) => value.replace(/\/+$/, '');
-    const nestedRepo =
-      statusResult.isRepo && !!statusResult.root && normalize(statusResult.root) !== normalize(path);
-
-    if (nestedRepo) {
-      useUiStore.getState().requestConfirm({
-        title: '选择打开方式',
-        message: '发现当前文件夹存在于一个仓库中，选择打开方式？',
-        confirmLabel: '仅打开当前文件夹',
-        secondary: {
-          label: '作为仓库打开',
-          onSelect: () => {
-            useUiStore.getState().closeConfirm();
-            void loadResolved(get, set, path, 'repo', statusResult, repoRoot);
-          },
-        },
-        onConfirm: () => {
-          useUiStore.getState().closeConfirm();
-          void loadResolved(get, set, path, 'folder', statusResult, path);
-        },
-      });
-      return;
-    }
-
-    const mode = statusResult.isRepo ? 'repo' : 'folder';
-    await loadResolved(get, set, path, mode, statusResult, repoRoot);
+    const isRepo = statusResult.isRepo;
+    // 仓库内子目录：浏览根限定在该子目录，git 仍连接上层仓库；仓库根或普通目录前缀为空。
+    const viewRel = isRepo ? relativeRel(repoRoot, path) : '';
+    await loadResolved(get, set, path, repoRoot, statusResult, isRepo, viewRel);
   },
 
   removeRecent: (path) => {
@@ -374,7 +366,8 @@ export const useRepoStore = create<RepoState>()((set, get) => ({
     const next: Workspace = {
       ...workspace,
       root,
-      name: baseName(root),
+      viewRel: workspace.viewRel,
+      name: baseName(workspace.viewRel || root),
       isRepo: statusResult.isRepo,
       branch: statusResult.branch,
       hasUpstream: statusResult.hasUpstream,
@@ -484,7 +477,7 @@ export const useRepoStore = create<RepoState>()((set, get) => ({
     if (get().tree[rel]) return;
     set((state) => ({ loadingDirs: { ...state.loadingDirs, [rel]: true } }));
     try {
-      const entries = await listDir(workspace.root, rel);
+      const entries = await listDir(workspace.root, rel === '' ? workspace.viewRel : rel);
       set((state) => ({ tree: { ...state.tree, [rel]: entries } }));
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -499,7 +492,7 @@ export const useRepoStore = create<RepoState>()((set, get) => ({
     if (!workspace) return;
     const expandedBefore = get().expanded;
     const expanded = { '': true } as Record<string, boolean>;
-    const tree: Record<string, DirEntry[]> = { '': await listDir(workspace.root, '') };
+    const tree: Record<string, DirEntry[]> = { '': await listDir(workspace.root, workspace.viewRel) };
     for (const path of Object.keys(expandedBefore)) {
       if (!path || !expandedBefore[path]) continue;
       try {
@@ -1065,8 +1058,13 @@ export const useRepoStore = create<RepoState>()((set, get) => ({
       diffStaged: false,
       file: null,
       syncState: null,
+      changeScope: 'subdir',
     });
     useUiStore.getState().setView('workspace');
     persistSnapshot({ recent: get().recent });
+  },
+
+  setChangeScope: (scope) => {
+    set({ changeScope: scope });
   },
 }));

@@ -375,6 +375,8 @@ export function BranchPopover() {
 export function Sidebar() {
   const workspace = useRepoStore((state) => state.workspace);
   const status = useRepoStore((state) => state.status);
+  const changeScope = useRepoStore((state) => state.changeScope);
+  const setChangeScope = useRepoStore((state) => state.setChangeScope);
   const refresh = useRepoStore((state) => state.refresh);
   const selectChange = useRepoStore((state) => state.selectChange);
   const selectedPath = useRepoStore((state) => state.selectedPath);
@@ -586,8 +588,14 @@ export function Sidebar() {
   };
 
   const hasExpandedDirs = Object.keys(expanded).some((path) => !!path && expanded[path]);
-  const groups = groupChanges(workspace?.entries ?? []);
-  const changeCount = (workspace?.entries ?? []).filter((entry) => !entry.ignored).length;
+  const viewRel = workspace?.viewRel ?? '';
+  const scopedEntries = (workspace?.entries ?? []).filter((entry) => {
+    if (!viewRel || changeScope === 'repo') return true;
+    const prefix = `${viewRel}/`;
+    return entry.path === viewRel || entry.path.startsWith(prefix) || (entry.origPath ?? '').startsWith(prefix);
+  });
+  const groups = groupChanges(scopedEntries);
+  const changeCount = scopedEntries.filter((entry) => !entry.ignored).length;
   const canCommit = !!workspace?.isRepo && groups.staged.length > 0 && !!commitMessage.trim() && groups.conflict.length === 0;
   const restorableCount = groups.changes.length;
 
@@ -926,6 +934,24 @@ export function Sidebar() {
               <div className="section-head">
                 <span className="sh-title">更改</span>
                 {changeCount > 0 && <span className="pill">{changeCount}</span>}
+                {workspace.isRepo && viewRel && (
+                  <div className="scope-switch" role="tablist" aria-label="更改范围">
+                    <button
+                      className={changeScope === 'subdir' ? 'on' : ''}
+                      onClick={() => setChangeScope('subdir')}
+                      title="仅显示当前子文件夹内的改动"
+                    >
+                      子目录
+                    </button>
+                    <button
+                      className={changeScope === 'repo' ? 'on' : ''}
+                      onClick={() => setChangeScope('repo')}
+                      title="显示整个仓库的改动"
+                    >
+                      全仓库
+                    </button>
+                  </div>
+                )}
                 <span className="grow" />
                 {status === 'loading' && <span className="loading-dot" />}
                 {workspace.isRepo && (
