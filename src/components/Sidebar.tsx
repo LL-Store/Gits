@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { CommitIdentityDialog, type IdentityChoice } from '@/components/CommitIdentityDialog';
 import { ConfirmDialog, type ConfirmState } from '@/components/ConfirmDialog';
 import { ConflictDialog } from '@/components/ConflictDialog';
 import { ContextMenu, type ContextMenuState } from '@/components/ContextMenu';
@@ -365,6 +366,7 @@ export function Sidebar() {
   const deleteEntry = useRepoStore((state) => state.deleteEntry);
   const selectFile = useRepoStore((state) => state.selectFile);
   const showToast = useUiStore((state) => state.showToast);
+  const openSettings = useUiStore((state) => state.openSettings);
   const openNewEntry = useNewEntryStore((state) => state.open);
   const syncBusy = useSyncStore((state) => state.busy);
   const fetchRemote = useSyncStore((state) => state.fetchRemote);
@@ -375,6 +377,8 @@ export function Sidebar() {
   const [fileBusy, setFileBusy] = useState(false);
   const [commitMessage, setCommitMessage] = useState('');
   const [commitBusy, setCommitBusy] = useState(false);
+  const [identityDialogOpen, setIdentityDialogOpen] = useState(false);
+  const pendingPushRef = useRef(false);
   const [confirm, setConfirm] = useState<ConfirmState | null>(null);
   const [confirmBusy, setConfirmBusy] = useState(false);
   const [stashOpen, setStashOpen] = useState(false);
@@ -554,17 +558,29 @@ export function Sidebar() {
   const canCommit = !!workspace?.isRepo && groups.staged.length > 0 && !!commitMessage.trim() && groups.conflict.length === 0;
   const restorableCount = groups.changes.length;
 
-  const submitCommit = async (pushAfter = false) => {
+  const submitCommit = (pushAfter = false) => {
     if (!canCommit || commitBusy) return;
+    pendingPushRef.current = pushAfter;
+    setIdentityDialogOpen(true);
+  };
+
+  const handleIdentityConfirm = async (choice: IdentityChoice) => {
+    setIdentityDialogOpen(false);
     setCommitBusy(true);
-    const result = await commitChanges(commitMessage);
+    const identity = choice.kind === 'config' ? undefined : { name: choice.name, email: choice.email };
+    const result = await commitChanges(commitMessage, identity);
     if (result.ok) {
       setCommitMessage('');
       setCommitBusy(false);
-      if (pushAfter) await pushRemote();
+      if (pendingPushRef.current) await pushRemote();
       return;
     }
     setCommitBusy(false);
+  };
+
+  const openIdentitySettings = () => {
+    setIdentityDialogOpen(false);
+    openSettings('settings-identity');
   };
 
   const runChangeAction = (entry: ChangeEntry, mode: 'staged' | 'unstaged') => {
@@ -1056,6 +1072,15 @@ export function Sidebar() {
           state={confirm}
           busy={confirmBusy}
           onCancel={() => { if (!confirmBusy) setConfirm(null); }}
+        />
+      )}
+      {identityDialogOpen && (
+        <CommitIdentityDialog
+          root={workspace?.root ?? ''}
+          busy={commitBusy}
+          onCancel={() => setIdentityDialogOpen(false)}
+          onManage={openIdentitySettings}
+          onConfirm={(choice) => void handleIdentityConfirm(choice)}
         />
       )}
       {stashOpen && <StashPanel onClose={() => setStashOpen(false)} />}

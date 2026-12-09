@@ -1,15 +1,138 @@
+import { useState } from 'react';
 import { BrandMark } from '@/components/BrandMark';
 import { Icon } from '@/components/Icon';
 import { PROJECT } from '@/lib/project';
 import { applyTheme, type ThemePref } from '@/lib/theme';
+import { useIdentitiesStore } from '@/stores/identities';
 import { useRepoStore } from '@/stores/repo';
 import { useSettingsStore } from '@/stores/settings';
+import type { CommitIdentity } from '@/types';
 
 function Toggle({ on, onChange }: { on: boolean; onChange: (value: boolean) => void }) {
   return (
     <button className={`switch ${on ? 'on' : ''}`} onClick={() => onChange(!on)} aria-pressed={on}>
       <span />
     </button>
+  );
+}
+
+const EMAIL_RE = /^\S+@\S+\.\S+$/;
+
+function IdentityPanel() {
+  const identities = useIdentitiesStore((state) => state.identities);
+  const addIdentity = useIdentitiesStore((state) => state.addIdentity);
+  const updateIdentity = useIdentitiesStore((state) => state.updateIdentity);
+  const removeIdentity = useIdentitiesStore((state) => state.removeIdentity);
+
+  const [adding, setAdding] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [draft, setDraft] = useState({ name: '', email: '', note: '' });
+  const [error, setError] = useState('');
+
+  const openAdd = () => {
+    setEditingId(null);
+    setDraft({ name: '', email: '', note: '' });
+    setError('');
+    setAdding(true);
+  };
+
+  const openEdit = (item: CommitIdentity) => {
+    setAdding(false);
+    setEditingId(item.id);
+    setDraft({ name: item.name, email: item.email, note: item.note });
+    setError('');
+  };
+
+  const cancel = () => {
+    setAdding(false);
+    setEditingId(null);
+    setError('');
+  };
+
+  const save = () => {
+    const name = draft.name.trim();
+    const email = draft.email.trim();
+    const note = draft.note.trim();
+    if (!name) {
+      setError('姓名不能为空');
+      return;
+    }
+    if (!EMAIL_RE.test(email)) {
+      setError('邮箱格式不正确');
+      return;
+    }
+    if (editingId) updateIdentity(editingId, { name, email, note });
+    else addIdentity({ name, email, note });
+    cancel();
+  };
+
+  const editing = adding || editingId !== null;
+
+  return (
+    <div className="identity-panel">
+      {identities.map((item) => (
+        <div key={item.id} className="identity-row">
+          <div className="identity-row-copy">
+            <b>{item.name}</b>
+            <span>&lt;{item.email}&gt;</span>
+            {item.note && <em className="identity-note">{item.note}</em>}
+          </div>
+          <div className="identity-row-actions">
+            <button type="button" className="icon-btn" title="编辑" onClick={() => openEdit(item)}>
+              <Icon name="edit" size={13} />
+            </button>
+            <button type="button" className="icon-btn danger" title="删除" onClick={() => removeIdentity(item.id)}>
+              <Icon name="trash" size={13} />
+            </button>
+          </div>
+        </div>
+      ))}
+
+      {!editing && identities.length === 0 && (
+        <div className="identity-empty">还没有维护身份档案，新增后可在提交时选择。</div>
+      )}
+
+      {editing ? (
+        <div className="identity-form">
+          <div className="dialog-field">
+            <span>姓名</span>
+            <input
+              autoFocus
+              value={draft.name}
+              placeholder="例如 张三"
+              onChange={(event) => setDraft({ ...draft, name: event.target.value })}
+            />
+          </div>
+          <div className="dialog-field">
+            <span>邮箱</span>
+            <input
+              value={draft.email}
+              placeholder="例如 zhangsan@example.com"
+              onChange={(event) => setDraft({ ...draft, email: event.target.value })}
+            />
+          </div>
+          <div className="dialog-field">
+            <span>备注（可选，如 公司 / 个人）</span>
+            <input
+              value={draft.note}
+              placeholder="用途说明"
+              onChange={(event) => setDraft({ ...draft, note: event.target.value })}
+            />
+          </div>
+          {error && <div className="identity-form-error">{error}</div>}
+          <div className="identity-form-actions">
+            <button type="button" className="btn btn-sm" onClick={cancel}>取消</button>
+            <button type="button" className="btn btn-sm btn-primary" onClick={save}>
+              {editingId ? '保存' : '新增'}
+            </button>
+          </div>
+        </div>
+      ) : (
+        <button type="button" className="btn btn-sm btn-ghost" onClick={openAdd}>
+          <Icon name="plus" size={13} /> 新增身份
+        </button>
+      )}
+    </div>
   );
 }
 
@@ -131,6 +254,12 @@ export function SettingsView() {
             <Icon name="info" size={14} />
             无论策略如何，工作区有未提交更改时都会阻止拉取；合并或变基出现冲突后不会自动中止，可在顶部冲突条继续或中止。
           </div>
+        </section>
+
+        <section id="settings-identity" className="settings-section">
+          <h2>提交身份</h2>
+          <p className="sub">维护常用的提交身份档案，所有仓库共用；选择后仅对本次提交生效，不会写入 Git 配置。</p>
+          <IdentityPanel />
         </section>
 
         <section id="settings-worktree" className="settings-section">

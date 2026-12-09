@@ -7,6 +7,7 @@ import type {
   FileContent,
   FileWriteResult,
   GitCommitDetail,
+  GitIdentity,
   GitLogResult,
   GitStatus,
   ConflictSides,
@@ -164,9 +165,29 @@ export async function gitDiscard(root: string, paths: string[]): Promise<Command
   return invoke<CommandResult>('git_discard', { root, paths });
 }
 
-export async function gitCommit(root: string, message: string): Promise<CommandResult> {
+/** 本次提交临时使用的身份；不传则走仓库/全局 git config。 */
+export interface CommitIdentityRef {
+  name: string;
+  email: string;
+}
+
+export async function gitCommit(
+  root: string,
+  message: string,
+  identity?: CommitIdentityRef,
+): Promise<CommandResult> {
   if (!isTauri()) return ok(`commit ${message}`);
-  return invoke<CommandResult>('git_commit', { root, message });
+  return invoke<CommandResult>('git_commit', {
+    root,
+    message,
+    name: identity?.name ?? null,
+    email: identity?.email ?? null,
+  });
+}
+
+export async function gitIdentity(root: string): Promise<GitIdentity> {
+  if (!isTauri()) return { name: 'demo', email: 'demo@example.com', configured: true };
+  return invoke<GitIdentity>('git_identity', { root });
 }
 
 export async function gitDiff(root: string, path: string, staged: boolean): Promise<CommandResult> {

@@ -8,6 +8,19 @@ import { useUiStore } from '@/stores/ui';
 export function SettingsModal() {
   const open = useUiStore((state) => state.settingsOpen);
   const close = useUiStore((state) => state.closeSettings);
+  const settingsSection = useUiStore((state) => state.settingsSection);
+  const clearSettingsSection = useUiStore((state) => state.clearSettingsSection);
+
+  useEffect(() => {
+    if (!open) return;
+    if (settingsSection) {
+      const timer = window.setTimeout(() => {
+        document.getElementById(settingsSection)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        clearSettingsSection();
+      }, 60);
+      return () => window.clearTimeout(timer);
+    }
+  }, [open, settingsSection, clearSettingsSection]);
 
   useEffect(() => {
     if (!open) return;

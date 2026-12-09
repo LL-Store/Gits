@@ -126,6 +126,21 @@ export interface TagEntry {
   date: string;
 }
 
+/** App 自行维护的提交身份档案，全局共用、持久化跟随 App，不写入 git config。 */
+export interface CommitIdentity {
+  id: string;
+  name: string;
+  email: string;
+  note: string;
+}
+
+/** 当前 git config 解析出的生效身份（local → global 兜底）。 */
+export interface GitIdentity {
+  name: string;
+  email: string;
+  configured: boolean;
+}
+
 export interface RemoteEntry {
   name: string;
   fetchUrl: string;

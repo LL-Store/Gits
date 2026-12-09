@@ -33,6 +33,7 @@ export interface CommandRecord {
 interface UiState {
   view: ViewKey;
   settingsOpen: boolean;
+  settingsSection: string | null;
   infoModal: InfoKind | null;
   paletteOpen: boolean;
   quickOpen: boolean;
@@ -45,8 +46,9 @@ interface UiState {
   appConfirm: ConfirmState | null;
   commands: CommandRecord[];
   setView: (view: ViewKey) => void;
-  openSettings: () => void;
+  openSettings: (section?: string) => void;
   closeSettings: () => void;
+  clearSettingsSection: () => void;
   openInfo: (kind: InfoKind) => void;
   closeInfo: () => void;
   setPaletteOpen: (open: boolean) => void;
@@ -72,6 +74,7 @@ let issueSeq = 0;
 export const useUiStore = create<UiState>((set) => ({
   view: 'workspace',
   settingsOpen: false,
+  settingsSection: null,
   infoModal: null,
   paletteOpen: false,
   quickOpen: false,
@@ -84,8 +87,9 @@ export const useUiStore = create<UiState>((set) => ({
   appConfirm: null,
   commands: [],
   setView: (view) => set({ view }),
-  openSettings: () => set({ settingsOpen: true }),
-  closeSettings: () => set({ settingsOpen: false }),
+  openSettings: (section) => set({ settingsOpen: true, settingsSection: section ?? null }),
+  closeSettings: () => set({ settingsOpen: false, settingsSection: null }),
+  clearSettingsSection: () => set({ settingsSection: null }),
   openInfo: (infoModal) => set({ infoModal }),
   closeInfo: () => set({ infoModal: null }),
   setPaletteOpen: (paletteOpen) => set({ paletteOpen }),

@@ -85,6 +85,14 @@ struct GitStatus {
 
 #[derive(Serialize, Default, Clone)]
 #[serde(rename_all = "camelCase")]
+struct GitIdentity {
+    name: String,
+    email: String,
+    configured: bool,
+}
+
+#[derive(Serialize, Default, Clone)]
+#[serde(rename_all = "camelCase")]
 struct SyncState {
     has_upstream: bool,
     upstream: String,
@@ -825,7 +833,7 @@ fn git_discard(root: String, paths: Vec<String>) -> CommandResult {
 }
 
 #[tauri::command]
-fn git_commit(root: String, message: String) -> CommandResult {
+fn git_commit(root: String, message: String, name: Option<String>, email: Option<String>) -> CommandResult {
     let path = Path::new(&root);
     if !path.is_dir() {
         return CommandResult { ok: false, code: -1, stdout: String::new(), stderr: "仓库目录不存在".into() };
@@ -833,17 +841,35 @@ fn git_commit(root: String, message: String) -> CommandResult {
     if message.trim().is_empty() {
         return CommandResult { ok: false, code: -1, stdout: String::new(), stderr: "提交说明不能为空".into() };
     }
-    git_in(
-        path,
-        &[
-            "-c",
-            "commit.gpgsign=false",
-            "commit",
-            "--cleanup=strip",
-            "-m",
-            message.as_str(),
-        ],
-    )
+    let mut args: Vec<String> = vec![
+        "-c".into(),
+        "commit.gpgsign=false".into(),
+    ];
+    // 仅本次提交临时注入身份，不落盘到 git config。
+    if let Some(name) = name.filter(|s| !s.trim().is_empty()) {
+        args.push("-c".into());
+        args.push(format!("user.name={}", name.trim()));
+    }
+    if let Some(email) = email.filter(|s| !s.trim().is_empty()) {
+        args.push("-c".into());
+        args.push(format!("user.email={}", email.trim()));
+    }
+    args.push("commit".into());
+    args.push("--cleanup=strip".into());
+    args.push("-m".into());
+    args.push(message.clone());
+    git_in(path, &args)
+}
+
+#[tauri::command]
+fn git_identity(root: String) -> GitIdentity {
+    let path = PathBuf::from(&root);
+    let name_out = git_in(&path, &["config", "user.name"]);
+    let email_out = git_in(&path, &["config", "user.email"]);
+    let name = name_out.stdout.trim().to_string();
+    let email = email_out.stdout.trim().to_string();
+    let configured = !name.is_empty() && !email.is_empty();
+    GitIdentity { name, email, configured }
 }
 
 #[tauri::command]
@@ -2475,6 +2501,7 @@ pub fn run() {
             git_unstage,
             git_discard,
             git_commit,
+            git_identity,
             list_dir,
             list_files,
             search_text,

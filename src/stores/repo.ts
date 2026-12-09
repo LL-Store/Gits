@@ -97,7 +97,7 @@ interface RepoState {
   stagePaths: (paths: string[]) => Promise<CommandResult>;
   unstagePaths: (paths: string[]) => Promise<CommandResult>;
   discardPaths: (paths: string[]) => Promise<CommandResult>;
-  commitChanges: (message: string) => Promise<CommandResult>;
+  commitChanges: (message: string, identity?: { name: string; email: string }) => Promise<CommandResult>;
   switchBranch: (name: string) => Promise<void>;
   createBranch: (name: string, start?: string, checkout?: boolean) => Promise<CommandResult>;
   renameBranch: (oldName: string, newName: string) => Promise<CommandResult>;
@@ -773,12 +773,12 @@ export const useRepoStore = create<RepoState>()((set, get) => ({
     return result;
   },
 
-  commitChanges: async (message) => {
+  commitChanges: async (message, identity) => {
     const workspace = get().workspace;
     if (!workspace?.isRepo) return failResult('当前文件夹不是 Git 仓库');
     const clean = message.trim();
     if (!clean) return failResult('提交说明不能为空');
-    const result = await gitCommit(workspace.root, clean);
+    const result = await gitCommit(workspace.root, clean, identity);
     const firstLine = clean.split('\n')[0];
     push({
       command: `git commit -m "${firstLine}"`,
