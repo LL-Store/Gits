@@ -35,7 +35,6 @@ function splitHit(text: string, query: string, caseSensitive: boolean) {
 export function SearchPanel() {
   const workspace = useRepoStore((state) => state.workspace);
   const selectFile = useRepoStore((state) => state.selectFile);
-  const setView = useUiStore((state) => state.setView);
   const showToast = useUiStore((state) => state.showToast);
 
   const [query, setQuery] = useState('');
@@ -86,7 +85,7 @@ export function SearchPanel() {
   };
 
   const open = (file: SearchFile, line: number) => {
-    setView('workspace');
+    // 保留当前搜索视图：只在右侧打开文件并定位，不把左侧搜索面板切走。
     void selectFile(file.path).then(() => {
       useEditorStore.getState().requestJump(`${file.path}`, line);
     });

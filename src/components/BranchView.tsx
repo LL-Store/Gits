@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ContextMenu, type ContextMenuState } from '@/components/ContextMenu';
 import { Icon } from '@/components/Icon';
 import { formatRelative, HistoryGraph, RefBadge } from '@/components/HistoryView';
-import { gitCommitDetail, gitCreateTag, gitFileAtRev, gitLog } from '@/lib/api';
+import { gitCommitDetail, gitCreateTag, gitFileAtRev, gitLog, openExternal } from '@/lib/api';
 import { ReadOnlyCode } from '@/components/DiffView';
 import { fileLanguage } from '@/lib/editor-language';
 import { formatBranch } from '@/lib/branch-label';
@@ -501,6 +501,7 @@ export function BranchView() {
       <div className="pane branch-pane">
         {pageHead}
         <div className="branch-graph-view">
+          <div className="branch-graph-split">
           <div className="branch-graph-main">
           {tagTarget && (
             <div className="tag-form">
@@ -582,22 +583,6 @@ export function BranchView() {
               }}
             />
           )}
-          <div className="branch-graph-foot">
-            {selectedCommit ? (
-              <>
-                <Icon name="commit" size={13} />
-                <span className="branch-graph-subject">{selectedCommit.subject || '(无提交信息)'}</span>
-                <span className="branch-graph-sha">{selectedCommit.hash.slice(0, 7)}</span>
-                <span className="grow" />
-                <span className="branch-graph-hint">切换“分支管理”执行切换、合并、重命名或删除</span>
-              </>
-            ) : (
-              <>
-                <Icon name="info" size={13} />
-                <span>点击节点选中提交摘要。分支操作在“分支管理”里执行。</span>
-              </>
-            )}
-          </div>
           </div>
           <aside className="history-detail branch-graph-detail">
             <div className="history-detail-head">
@@ -710,6 +695,31 @@ export function BranchView() {
               </div>
             )}
           </aside>
+          </div>
+          <div className="branch-graph-foot">
+            {selectedCommit ? (
+              <>
+                <Icon name="commit" size={13} />
+                <span className="branch-graph-subject">{selectedCommit.subject || '(无提交信息)'}</span>
+                <span className="branch-graph-sha">{selectedCommit.hash.slice(0, 7)}</span>
+              </>
+            ) : null}
+            <span className="grow" />
+            <span className="vislite-credit">
+              由
+              <a
+                className="vislite-link"
+                href="https://oi-contrib.github.io/VISLite"
+                target="_blank"
+                rel="noreferrer"
+                onClick={(event) => {
+                  event.preventDefault();
+                  void openExternal('https://oi-contrib.github.io/VISLite');
+                }}
+              >可视化库VISLite</a>
+              提供技术支持
+            </span>
+          </div>
           {menu && <ContextMenu menu={menu} onClose={() => setMenu(null)} />}
         </div>
       </div>

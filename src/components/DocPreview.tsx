@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, type Ref } from 'react';
 import MarkdownIt from 'markdown-it';
 import DOMPurify from 'dompurify';
 import { Icon } from '@/components/Icon';
@@ -43,11 +43,13 @@ export function DocPreview({
   content,
   path,
   scrollSync = true,
+  bodyRef,
 }: {
   kind: Exclude<DocKind, null>;
   content: string;
   path: string;
   scrollSync?: boolean;
+  bodyRef?: Ref<HTMLDivElement>;
 }) {
   const hostRef = useRef<HTMLDivElement | null>(null);
 
@@ -80,7 +82,7 @@ export function DocPreview({
   if (kind === 'markdown') {
     return (
       <div className={`doc-preview markdown-body${scrollSync ? '' : ' no-sync'}`}>
-        <div className="doc-scroll" ref={hostRef} dangerouslySetInnerHTML={{ __html: html }} />
+        <div className="doc-scroll" ref={bodyRef} dangerouslySetInnerHTML={{ __html: html }} />
       </div>
     );
   }

@@ -70,6 +70,7 @@ interface RepoState {
   selectedPath: string | null;
   selection: 'diff' | 'file' | null;
   diff: string;
+  diffStaged: boolean;
   file: FileContent | null;
   fileLoading: boolean;
   recent: string[];
@@ -167,6 +168,7 @@ export const useRepoStore = create<RepoState>()((set, get) => ({
   selectedPath: null,
   selection: null,
   diff: '',
+  diffStaged: false,
   file: null,
   fileLoading: false,
   recent: [],
@@ -350,7 +352,7 @@ export const useRepoStore = create<RepoState>()((set, get) => ({
     const selectedPath = get().selectedPath;
     const current = selectedPath ? next.entries.find((entry) => entry.path === selectedPath) : undefined;
     if (selectedPath && !current) {
-      set({ selectedPath: null, selection: null, diff: '', file: null });
+      set({ selectedPath: null, selection: null, diff: '', diffStaged: false, file: null });
     } else if (current && get().selection === 'diff') {
       void get().selectChange(current);
     }
@@ -475,7 +477,7 @@ export const useRepoStore = create<RepoState>()((set, get) => ({
       tree,
       expanded,
       loadingDirs: {},
-      ...(removed ? { selectedPath: null, selection: null, diff: '', file: null } : {}),
+      ...(removed ? { selectedPath: null, selection: null, diff: '', diffStaged: false, file: null } : {}),
     });
     if (workspace.isRepo) await get().refresh(options);
   },
@@ -663,6 +665,7 @@ export const useRepoStore = create<RepoState>()((set, get) => ({
       selection: 'file',
       fileLoading: true,
       diff: '',
+      diffStaged: false,
       file: null,
     });
     try {
@@ -684,7 +687,7 @@ export const useRepoStore = create<RepoState>()((set, get) => ({
       return;
     }
 
-    set({ selectedPath: entry.path, selection: 'diff', file: null, fileLoading: false });
+    set({ selectedPath: entry.path, selection: 'diff', file: null, fileLoading: false, diffStaged: false });
 
     if (entry.untracked) {
       try {
@@ -710,7 +713,7 @@ export const useRepoStore = create<RepoState>()((set, get) => ({
     if (!result.ok) {
       reportFailure('读取差异失败', '详见右侧操作日志', 'git diff');
     }
-    set({ diff: result.stdout || `（没有可显示的文本差异）\n${result.stderr}`.trim() });
+    set({ diff: result.stdout || `（没有可显示的文本差异）\n${result.stderr}`.trim(), diffStaged: staged });
   },
 
   stagePaths: async (paths) => {
@@ -1020,6 +1023,7 @@ export const useRepoStore = create<RepoState>()((set, get) => ({
       selectedPath: null,
       selection: null,
       diff: '',
+      diffStaged: false,
       file: null,
       syncState: null,
     });

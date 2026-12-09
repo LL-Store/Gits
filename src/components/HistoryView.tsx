@@ -3,7 +3,7 @@ import { Canvas } from 'vislite';
 import { Icon } from '@/components/Icon';
 import { formatBranch } from '@/lib/branch-label';
 import { gitCommitDetail, gitLog } from '@/lib/api';
-import { buildCommitGraph, parseRef, shortSha } from '@/lib/graph';
+import { buildCommitGraph, parseRef, refBranchKey, shortSha } from '@/lib/graph';
 import { useRepoStore } from '@/stores/repo';
 import { useSettingsStore } from '@/stores/settings';
 import { useUiStore } from '@/stores/ui';
@@ -217,13 +217,16 @@ export function HistoryGraph({
             .fullCircle(x, y, NODE_RADIUS);
         } else {
           painter
-            .config({ fillStyle: node.color, strokeStyle: surface, lineWidth: 1.5 })
+            .config({ fillStyle: node.color, strokeStyle: node.color, lineWidth: 1.5 })
             .fullCircle(x, y, NODE_RADIUS);
         }
         if (isMerge && !isHead) {
-          painter
-            .config({ fillStyle: surface, strokeStyle: node.color, lineWidth: 1.2 })
-            .strokeCircle(x, y, NODE_RADIUS + 3.5);
+          const sideColor = node.parentColors[1];
+          if (sideColor && sideColor !== node.color) {
+            painter
+              .config({ fillStyle: 'rgba(0,0,0,0)', strokeStyle: sideColor, lineWidth: 1.2 })
+              .strokeCircle(x, y, NODE_RADIUS + 3.5);
+          }
         }
         painter.setRegion('');
 
@@ -413,20 +416,32 @@ export function HistoryGraph({
   }, []);
 
   const legend = useMemo(() => {
-    const seen = new Set<string>();
-    return graph.nodes.flatMap((node) =>
-      node.commit.refs.flatMap((ref) => {
+    const byKey = new Map<string, { name: string; color: string; remote: boolean }>();
+    for (const node of graph.nodes) {
+      for (const ref of node.commit.refs) {
         const parsed = parseRef(ref);
-        if (parsed.kind === 'head' && parsed.name === 'HEAD') return [];
-        if (seen.has(parsed.name)) return [];
-        seen.add(parsed.name);
-        return [{
-          name: parsed.kind === 'tag' ? `tag ${parsed.name}` : parsed.name,
-          color: parsed.kind === 'tag' ? cssVar('--tag', '#a2701a') : node.color,
-          remote: parsed.kind === 'remote',
-        }];
-      }),
-    );
+        if (parsed.kind === 'head' && parsed.name === 'HEAD') continue;
+        if (parsed.kind === 'tag') {
+          const key = `tag:${parsed.name}`;
+          if (!byKey.has(key)) {
+            byKey.set(key, { name: `tag ${parsed.name}`, color: cssVar('--tag', '#a2701a'), remote: false });
+          }
+          continue;
+        }
+        const key = refBranchKey(ref);
+        if (key === null) continue;
+        const remote = parsed.kind === 'remote';
+        const existing = byKey.get(key);
+        if (!existing) {
+          byKey.set(key, { name: parsed.name, color: node.color, remote });
+        } else {
+          existing.remote = existing.remote || remote;
+          // 同名本地分支名优先于远程展示名。
+          if (!remote) existing.name = parsed.name;
+        }
+      }
+    }
+    return [...byKey.values()];
   }, [graph]);
 
   useLayoutEffect(() => {
@@ -665,7 +680,7 @@ export function HistoryView() {
               </span>
             </div>
             <span className="history-graph-note">
-              {commits.length < total ? `已加载 ${commits.length} / ${total}` : '点击节点查看详情；泳道颜色按分支线分配'}
+              {commits.length < total ? `已加载 ${commits.length} / ${total}` : '点击节点查看详情；颜色按分支分配'}
               {commits.length < total && (
                 <button className="link-btn graph-more" disabled={loadingMore} onClick={loadMore}>
                   {loadingMore ? '加载中…' : '加载更多'}

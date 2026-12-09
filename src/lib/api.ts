@@ -421,6 +421,14 @@ export async function openTerminal(root: string): Promise<CommandResult> {
   return invoke<CommandResult>('open_terminal', { root });
 }
 
+export async function openExternal(url: string): Promise<void> {
+  if (!isTauri()) {
+    window.open(url, '_blank', 'noopener,noreferrer');
+    return;
+  }
+  await invoke('open_url', { url });
+}
+
 export async function openDetachedWindow(
   kind: 'workspace' | 'file',
   root: string,

@@ -1315,6 +1315,41 @@ fn fs_reveal_entry(root: String, rel: String) -> Result<(), String> {
 }
 
 #[tauri::command]
+fn open_url(url: String) -> Result<(), String> {
+    let url = url.trim().to_string();
+    if !(url.starts_with("http://") || url.starts_with("https://")) {
+        return Err("仅支持打开 http/https 链接".into());
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        let status = Command::new("open")
+            .arg(&url)
+            .status()
+            .map_err(|e| e.to_string())?;
+        return if status.success() { Ok(()) } else { Err("未能在默认浏览器中打开".into()) };
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        let status = Command::new("cmd")
+            .args(["/c", "start", "", &url])
+            .status()
+            .map_err(|e| e.to_string())?;
+        return if status.success() { Ok(()) } else { Err("未能在默认浏览器中打开".into()) };
+    }
+
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        let status = Command::new("xdg-open")
+            .arg(&url)
+            .status()
+            .map_err(|e| e.to_string())?;
+        return if status.success() { Ok(()) } else { Err("未能在默认浏览器中打开".into()) };
+    }
+}
+
+#[tauri::command]
 fn fs_create_file(root: String, rel: String) -> Result<(), String> {
     let root_path = PathBuf::from(&root).canonicalize().map_err(|e| e.to_string())?;
     let full = safe_new_path(&root_path, &rel)?;
@@ -1956,6 +1991,11 @@ fn git_branches(root: String) -> Vec<BranchEntry> {
         } else {
             "local"
         };
+        // 远程只保留「远端名/分支名」（如 origin/master）；
+        // 裸远端别名（如 origin）只是 remote 命名空间头，不是分支，不列出来。
+        if kind == "remote" && !name.contains('/') {
+            continue;
+        }
         branches.push(BranchEntry {
             name,
             full_name,
@@ -2508,6 +2548,7 @@ pub fn run() {
             read_file,
             fs_write_file,
             fs_reveal_entry,
+            open_url,
             clipboard_read_text,
             clipboard_write_text,
             open_terminal,

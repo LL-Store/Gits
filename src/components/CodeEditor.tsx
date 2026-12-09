@@ -46,12 +46,15 @@ export function CodeEditor({
   onSave,
   onReload,
   active = true,
+  previewDisabled = false,
 }: {
   tab: EditorTab;
   active?: boolean;
   onChange: (content: string) => void;
   onSave: (force?: boolean) => void;
   onReload: () => void;
+  /** 禁用文档预览（如差异对比场景）：强制纯编辑，不渲染预览栏与切换按钮。 */
+  previewDisabled?: boolean;
 }) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const viewRef = useRef<EditorView | null>(null);
@@ -60,13 +63,17 @@ export function CodeEditor({
   const [cursor, setCursor] = useState({ line: 1, col: 1 });
   const docKind = docKindOf(tab.path);
   const [mode, setMode] = useState<'edit' | 'split' | 'preview'>('edit');
+  const effectiveMode = previewDisabled ? 'edit' : mode;
   const [ratio, setRatio] = useState(50);
   const splitRef = useRef<HTMLDivElement | null>(null);
+  const previewRef = useRef<HTMLDivElement | null>(null);
+  const scrollLock = useRef<'cm' | 'preview' | null>(null);
+  const unlockTimer = useRef<number | undefined>(undefined);
   onChangeRef.current = onChange;
 
-  // 每种文档记住自己的显示方式，切换标签不会来回跳
+  // 文档类文件默认纯编辑，不自动打开预览；需要时再手动切到分栏或预览。
   useEffect(() => {
-    setMode(docKind ? 'split' : 'edit');
+    setMode('edit');
   }, [tab.id, docKind]);
 
 
@@ -106,6 +113,44 @@ export function CodeEditor({
   useEffect(() => {
     if (active) viewRef.current?.focus();
   }, [active]);
+
+  // Markdown 双栏：编辑区与预览按滚动进度纵向联动，滚动时刻保持对齐。
+  useEffect(() => {
+    if (docKind !== 'markdown' || mode === 'edit') return;
+    const cmScroll = viewRef.current?.scrollDOM;
+    const preview = previewRef.current;
+    if (!cmScroll || !preview) return;
+
+    const progress = (el: HTMLElement) => {
+      const max = el.scrollHeight - el.clientHeight;
+      return max > 0 ? el.scrollTop / max : 0;
+    };
+    const link = (src: HTMLElement, dst: HTMLElement, source: 'cm' | 'preview') => {
+      // 单一来源锁：一侧正在滚动（含惯性）期间，忽略另一侧回传的滚动事件，
+      // 避免两侧互相推送造成松开后仍来回自滚。
+      if (scrollLock.current && scrollLock.current !== source) return;
+      scrollLock.current = source;
+      const p = progress(src);
+      const dstMax = dst.scrollHeight - dst.clientHeight;
+      dst.scrollTop = p * dstMax;
+      window.clearTimeout(unlockTimer.current);
+      unlockTimer.current = window.setTimeout(() => {
+        scrollLock.current = null;
+      }, 120);
+    };
+    const onCm = () => link(cmScroll, preview, 'cm');
+    const onPreview = () => link(preview, cmScroll, 'preview');
+    cmScroll.addEventListener('scroll', onCm);
+    preview.addEventListener('scroll', onPreview);
+    // 双栏刚出现时先按编辑区当前进度对齐一次，避免两侧起始位置错位。
+    const raf = window.requestAnimationFrame(onCm);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      window.clearTimeout(unlockTimer.current);
+      cmScroll.removeEventListener('scroll', onCm);
+      preview.removeEventListener('scroll', onPreview);
+    };
+  }, [docKind, mode, tab.id]);
 
   // 搜索结果跳转：等编辑器挂载好再滚到目标行
   const jump = useEditorStore((state) => state.jump);
@@ -188,13 +233,13 @@ export function CodeEditor({
       <div
         className="editor-split"
         ref={splitRef}
-        style={docKind && mode === 'split' ? { gridTemplateColumns: `${ratio}% 1fr` } : undefined}
+        style={docKind && effectiveMode === 'split' ? { gridTemplateColumns: `${ratio}% 1fr` } : undefined}
       >
-        <div className="editor-host" ref={hostRef} style={docKind && mode === 'preview' ? { display: 'none' } : undefined} />
-        {docKind && mode !== 'edit' && (
-          <DocPreview kind={docKind} content={tab.content} path={tab.path} />
+        <div className="editor-host" ref={hostRef} style={docKind && effectiveMode === 'preview' ? { display: 'none' } : undefined} />
+        {docKind && effectiveMode !== 'edit' && (
+          <DocPreview kind={docKind} content={tab.content} path={tab.path} bodyRef={previewRef} />
         )}
-        {docKind && mode === 'split' && (
+        {docKind && effectiveMode === 'split' && (
           <div
             className="editor-vsplit"
             role="separator"
@@ -226,7 +271,7 @@ export function CodeEditor({
         <span>UTF-8</span>
         <span>空格 2</span>
         <span className="grow" />
-        {docKind && (
+        {docKind && !previewDisabled && (
           <div className="view-switch" role="group" aria-label="显示方式">
             <button
               className={mode === 'edit' ? 'on' : ''}

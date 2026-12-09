@@ -41,6 +41,7 @@ function WorkspaceMain() {
   const selection = useRepoStore((state) => state.selection);
   const selectedPath = useRepoStore((state) => state.selectedPath);
   const diff = useRepoStore((state) => state.diff);
+  const diffStaged = useRepoStore((state) => state.diffStaged);
   const file = useRepoStore((state) => state.file);
   const fileLoading = useRepoStore((state) => state.fileLoading);
 
@@ -55,7 +56,7 @@ function WorkspaceMain() {
   if (!workspace) return <Welcome />;
 
   if (selection === 'diff' && selectedPath) {
-    return <DiffView path={selectedPath} diff={diff} />;
+    return <DiffView path={selectedPath} diff={diff} staged={diffStaged} />;
   }
 
   if (fileLoading) {
@@ -225,8 +226,11 @@ export function App() {
 
   useEffect(() => {
     const selectable = 'input, textarea, select, [contenteditable="true"]';
-    const allowsNative = (target: EventTarget | null) =>
-      target instanceof Element && !!target.closest(selectable);
+    const allowsNative = (target: EventTarget | null) => {
+      // 点击 contentEditable 内文本时 event.target 可能是文本节点，需回退到父元素再判断。
+      const el = target instanceof Element ? target : target instanceof Node ? target.parentElement : null;
+      return !!el && el.closest(selectable) != null;
+    };
 
     const onContextMenu = (event: MouseEvent) => {
       event.preventDefault();
