@@ -1670,3 +1670,90 @@ body.resizing-v * { user-select: none; }
 .tree-empty { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 10px 12px; color: var(--text-3); font-size: var(--fs-xs); }
 .tree-empty p { margin: 0 0 2px; width: 100%; }
 .tree-empty .sep { color: var(--text-3); }
+
+/* ===== 搜索视图（仿 VS Code Search） ===== */
+.search-side { min-width: 236px; }
+.search-side .sh-title { font-weight: 600; color: var(--text-2); font-size: var(--fs-sm); padding-left: 4px; }
+
+.search-form { flex: none; padding: 8px 10px 9px; display: flex; flex-direction: column; gap: 5px; }
+/* 左侧 18px 槽位放展开箭头，输入框统一左对齐，跟 VS Code 一致 */
+.sf-row { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.sf-arrow {
+  width: 26px; height: 32px; flex: none; margin-right: 2px;
+  display: flex; align-items: center; justify-content: center;
+  border: 0; background: transparent; color: var(--text-3); border-radius: 5px; cursor: pointer;
+}
+.sf-arrow:hover { background: var(--bg-hover); color: var(--text); }
+.sf-arrow:active { background: var(--bg-active, var(--bg-hover)); }
+.sf-arrow.ghost { cursor: default; background: transparent; }
+.sf-box {
+  flex: 1; min-width: 0; height: 32px;
+  display: flex; align-items: center; padding: 0 4px 0 9px;
+  border: 1px solid var(--border); border-radius: 5px; background: var(--bg-field);
+}
+.sf-box:focus-within { border-color: var(--accent-line); }
+.sf-box > input {
+  flex: 1; min-width: 0; height: 100%; padding: 0;
+  border: 0; border-radius: 0; background: transparent; box-shadow: none;
+  color: var(--text); font-family: var(--sans); font-size: var(--fs-sm);
+}
+.sf-box > input:focus { border-color: transparent; box-shadow: none; }
+
+.sf-flags { display: flex; align-items: center; gap: 1px; flex: none; padding-left: 2px; }
+.sf-flags .flag {
+  min-width: 17px; height: 17px; padding: 0 3px;
+  display: flex; align-items: center; justify-content: center;
+  border: 0; border-radius: 3px; background: transparent;
+  color: var(--text-3); font-family: var(--sans); font-size: var(--fs-2xs); cursor: pointer;
+}
+.sf-flags .flag:hover { background: var(--bg-hover); color: var(--text); }
+.sf-flags .flag.on { background: var(--accent-weak); color: var(--accent-2); }
+.flag-underline { position: relative; }
+.flag-underline::after {
+  content: ''; position: absolute; left: 0; right: 0; bottom: -1px;
+  height: 1px; background: currentColor; opacity: .5;
+}
+
+.sf-field { display: flex; flex-direction: column; gap: 3px; margin-left: 32px; min-width: 0; }
+.sf-field label { color: var(--text-2); font-size: var(--fs-2xs); }
+.sf-field .sf-box { height: 32px; }
+.sf-field .sf-box > input { font-family: var(--mono); font-size: var(--fs-2xs); }
+.sf-hint { margin-left: 32px; margin-top: 1px; padding-top: 2px; color: var(--text-3); font-size: var(--fs-2xs); line-height: 1.6; }
+
+.search-results { flex: 1; min-height: 0; overflow: auto; padding: 0 0 10px; }
+.search-file { border-bottom: 1px solid var(--border-soft); }
+.search-file:last-child { border-bottom: 0; }
+.search-file-head {
+  width: 100%; height: 24px; display: flex; align-items: center; gap: 4px;
+  padding: 0 8px; border: 0; background: transparent; color: var(--text);
+  font-size: var(--fs-sm); text-align: left; cursor: pointer;
+}
+.search-file-head:hover { background: var(--bg-hover); }
+.search-file-head svg { color: var(--text-3); flex: none; }
+.search-file-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.search-file-dir {
+  flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  color: var(--text-3); font-size: var(--fs-2xs);
+}
+.search-file-count {
+  flex: none; min-width: 16px; height: 15px; padding: 0 4px; border-radius: 8px;
+  display: flex; align-items: center; justify-content: center;
+  background: var(--bg-field); color: var(--text-3); font-size: var(--fs-2xs);
+}
+.search-row {
+  width: 100%; min-height: 21px; display: flex; align-items: baseline; gap: 7px;
+  padding: 1px 8px 1px 30px; border: 0; background: transparent;
+  color: var(--text-2); font-family: var(--mono); font-size: var(--fs-2xs);
+  text-align: left; cursor: pointer;
+}
+.search-row:hover { background: var(--bg-hover); color: var(--text); }
+.search-line { flex: none; width: 30px; text-align: right; color: var(--text-3); }
+.search-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: pre; }
+.search-text mark { background: rgba(76, 157, 255, .26); color: inherit; border-radius: 2px; }
+.search-empty {
+  padding: 26px 18px; display: flex; flex-direction: column; align-items: center; gap: 4px;
+  color: var(--text-3); font-size: var(--fs-xs); text-align: center;
+}
+.search-empty svg { opacity: .5; }
+.search-empty p { margin: 6px 0 0; color: var(--text-2); font-size: var(--fs-sm); }
+.search-empty span { line-height: 1.5; }

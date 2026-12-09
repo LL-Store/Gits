@@ -1473,6 +1473,233 @@ fn collect_files(dir: &Path, root: &Path, out: &mut Vec<String>, limit: usize) {
 #[derive(Serialize, Clone, Default)]
 #[serde(rename_all = "camelCase")]
 
+struct SearchHit {
+    line: u32,
+    column: u32,
+    text: String,
+}
+
+#[derive(Serialize, Clone, Default)]
+#[serde(rename_all = "camelCase")]
+
+struct SearchFile {
+    path: String,
+    matches: Vec<SearchHit>,
+}
+
+#[derive(Serialize, Clone, Default)]
+#[serde(rename_all = "camelCase")]
+
+struct SearchResult {
+    files: Vec<SearchFile>,
+    total: usize,
+    truncated: bool,
+    error: Option<String>,
+}
+
+/// 极简 glob：支持 `*` `?` `**`，也允许写成多个模式用逗号分隔
+
+fn glob_match(pattern: &str, text: &str) -> bool {
+    let p: Vec<char> = pattern.chars().collect();
+    let t: Vec<char> = text.chars().collect();
+    let (mut pi, mut ti) = (0usize, 0usize);
+    let (mut star, mut mark) = (usize::MAX, 0usize);
+    while ti < t.len() {
+        if pi < p.len() && (p[pi] == '?' || p[pi] == t[ti]) {
+            pi += 1;
+            ti += 1;
+        } else if pi < p.len() && p[pi] == '*' {
+            star = pi;
+            mark = ti;
+            pi += 1;
+        } else if star != usize::MAX {
+            pi = star + 1;
+            mark += 1;
+            ti = mark;
+        } else {
+            return false;
+        }
+    }
+    while pi < p.len() && p[pi] == '*' {
+        pi += 1;
+    }
+    pi == p.len()
+}
+
+
+fn glob_list_match(list: &str, path: &str) -> bool {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    list.split(',')
+        .map(|item| item.trim())
+        .filter(|item| !item.is_empty())
+        .any(|pattern| {
+            let pattern = pattern.trim_start_matches("./");
+            if pattern.contains('/') {
+                glob_match(pattern, path) || glob_match(&format!("**/{}", pattern), path)
+            } else {
+                glob_match(pattern, name)
+            }
+        })
+}
+
+
+fn text_matches(
+    line: &str,
+    query: &str,
+    case_sensitive: bool,
+    whole_word: bool,
+    regex: Option<&regex::Regex>,
+) -> Option<(usize, usize)> {
+    if let Some(re) = regex {
+        let hit = re.find(line)?;
+        return Some((byte_to_col(line, hit.start()), hit.as_str().chars().count()));
+    }
+    if case_sensitive {
+        let start = line.find(query)?;
+        if whole_word && !is_word_boundary(line, start, query.chars().count()) {
+            return None;
+        }
+        return Some((line[..start].chars().count(), query.chars().count()));
+    }
+    let hay = line.to_lowercase();
+    let needle = query.to_lowercase();
+    let start = hay.find(&needle)?;
+    if whole_word && !is_word_boundary(line, start, needle.chars().count()) {
+        return None;
+    }
+    Some((line[..start].chars().count(), needle.chars().count()))
+}
+
+
+fn byte_to_col(line: &str, byte: usize) -> usize {
+    line[..byte].chars().count()
+}
+
+
+fn is_word_boundary(line: &str, byte_start: usize, len: usize) -> bool {
+    let chars: Vec<char> = line.chars().collect();
+    let start = line[..byte_start].chars().count();
+    let before_ok = start == 0 || !is_word_char(chars[start - 1]);
+    let end = start + len;
+    let after_ok = end >= chars.len() || !is_word_char(chars[end]);
+    before_ok && after_ok
+}
+
+
+fn is_word_char(c: char) -> bool {
+    c.is_alphanumeric() || c == '_'
+}
+
+#[tauri::command]
+
+fn search_text(
+    root: String,
+    query: String,
+    include: Option<String>,
+    exclude: Option<String>,
+    case_sensitive: Option<bool>,
+    whole_word: Option<bool>,
+    regex: Option<bool>,
+    max_matches: Option<usize>,
+) -> SearchResult {
+    let root_path = Path::new(&root);
+    if query.trim().is_empty() {
+        return SearchResult::default();
+    }
+    if !root_path.is_dir() {
+        return SearchResult {
+            error: Some("工作区不存在".into()),
+            ..Default::default()
+        };
+    }
+
+    let case_sensitive = case_sensitive.unwrap_or(false);
+    let whole_word = whole_word.unwrap_or(false);
+    let limit = max_matches.unwrap_or(2000).clamp(1, 20000);
+
+    let compiled = if regex.unwrap_or(false) {
+        let pattern = if case_sensitive {
+            query.clone()
+        } else {
+            format!("(?i){}", query)
+        };
+        match regex::Regex::new(&pattern) {
+            Ok(item) => Some(item),
+            Err(error) => {
+                return SearchResult {
+                    error: Some(format!("正则表达式有误：{}", error)),
+                    ..Default::default()
+                }
+            }
+        }
+    } else {
+        None
+    };
+    if whole_word && compiled.is_some() {
+        // 正则模式下由用户自己在表达式里写 \b
+    }
+
+    let mut files: Vec<String> = Vec::new();
+    collect_files(root_path, root_path, &mut files, 20000);
+
+    let include_list = include.unwrap_or_default();
+    let exclude_list = exclude.unwrap_or_default();
+
+    let mut out: Vec<SearchFile> = Vec::new();
+    let mut total = 0usize;
+    let mut truncated = false;
+
+    for rel in files {
+        if !include_list.trim().is_empty() && !glob_list_match(&include_list, &rel) {
+            continue;
+        }
+        if !exclude_list.trim().is_empty() && glob_list_match(&exclude_list, &rel) {
+            continue;
+        }
+        let full = root_path.join(&rel);
+        let Ok(meta) = fs::metadata(&full) else { continue; };
+        if meta.len() > 2 * 1024 * 1024 {
+            continue;
+        }
+        let Ok(bytes) = fs::read(&full) else { continue; };
+        if bytes.iter().take(4096).any(|b| *b == 0) {
+            continue;
+        }
+        let Ok(content) = String::from_utf8(bytes) else { continue; };
+
+        let mut hits: Vec<SearchHit> = Vec::new();
+        for (index, line) in content.lines().enumerate() {
+            if let Some((column, _len)) = text_matches(line, &query, case_sensitive, whole_word, compiled.as_ref()) {
+                hits.push(SearchHit {
+                    line: (index + 1) as u32,
+                    column: (column + 1) as u32,
+                    text: line.chars().take(400).collect(),
+                });
+                total += 1;
+                if total >= limit {
+                    truncated = true;
+                    break;
+                }
+            }
+        }
+        if !hits.is_empty() {
+            out.push(SearchFile { path: rel, matches: hits });
+        }
+        if truncated {
+            break;
+        }
+    }
+
+    SearchResult {
+        files: out,
+        total,
+        truncated,
+        error: None,
+    }
+}
+
+#[tauri::command]
+
 fn list_files(root: String, limit: Option<usize>) -> Vec<String> {
     let root_path = Path::new(&root);
     if !root_path.is_dir() {
@@ -2199,7 +2426,8 @@ pub fn run() {
             fs_delete_entry_permanent,
             fs_copy_entry,
             open_terminal,
-            list_files
+            list_files,
+            search_text
         ])
         .run(tauri::generate_context!())
         .expect("error while running Gits");
